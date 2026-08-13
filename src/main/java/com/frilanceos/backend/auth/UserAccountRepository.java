@@ -21,4 +21,12 @@ public interface UserAccountRepository extends JpaRepository<UserAccount, UUID> 
     boolean existsByEmail(String email);
 
     List<UserAccount> findByAgencyOwnerId(UUID agencyOwnerId);
+
+    /**
+     * Tenant-scoped single lookup, for the Team module's mutations: an owner
+     * passing a member id from another agency must get "not found", not that
+     * agency's account. Same isolation boundary as
+     * {@link #findByAgencyOwnerId}, narrowed to one row.
+     */
+    Optional<UserAccount> findByIdAndAgencyOwnerId(UUID id, UUID agencyOwnerId);
 }

@@ -8,6 +8,7 @@ import com.frilanceos.backend.auth.dto.RegisterRequest;
 import com.frilanceos.backend.common.exception.ApiException;
 import com.frilanceos.backend.common.security.JwtService;
 import com.frilanceos.backend.common.security.SecurityUser;
+import java.util.UUID;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,12 +27,34 @@ public class AuthService {
     private final JwtService jwtService;
     private final AccessService accessService;
 
+    /**
+     * A real bcrypt hash of a value nobody knows, compared against whenever
+     * there is no genuine hash to compare against. Without it the expensive
+     * comparison only runs when the account exists, and the difference in
+     * response time answers the question the identical error message is
+     * there to refuse — see {@link #verify}.
+     */
+    private final String decoyHash;
+
     public AuthService(UserAccountRepository userAccountRepository, PasswordEncoder passwordEncoder,
                         JwtService jwtService, AccessService accessService) {
         this.userAccountRepository = userAccountRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
         this.accessService = accessService;
+        this.decoyHash = passwordEncoder.encode(UUID.randomUUID().toString());
+    }
+
+    /**
+     * Constant-work credential check: always runs one bcrypt comparison,
+     * whether or not {@code storedHash} exists, so "no such account", "not in
+     * a claimable state" and "wrong secret" all cost the same. Returns false
+     * for an absent hash — the decoy can never match, since the value it was
+     * built from is discarded.
+     */
+    private boolean verify(String presented, String storedHash) {
+        boolean matches = passwordEncoder.matches(presented, storedHash != null ? storedHash : decoyHash);
+        return storedHash != null && matches;
     }
 
     @Transactional
@@ -65,13 +88,16 @@ public class AuthService {
      * distinguishing "wrong password" from "still an unclaimed invite" here,
      * since the latter would let anyone probe which emails have a pending
      * invite (see freelance-all/new-requirements.md's invite-token follow-up).
+     *
+     * <p>The identical message is only half of that promise: an unknown email
+     * that returned before doing any bcrypt work was still distinguishable by
+     * how fast it came back. {@link #verify} makes both paths cost the same.
      */
     @Transactional(readOnly = true)
     public AuthResponse login(LoginRequest request) {
-        UserAccount user = userAccountRepository.findByEmail(request.email())
-                .orElseThrow(() -> ApiException.unauthorized("Invalid email or password"));
+        UserAccount user = userAccountRepository.findByEmail(request.email()).orElse(null);
 
-        if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
+        if (!verify(request.password(), user != null ? user.getPasswordHash() : null)) {
             throw ApiException.unauthorized("Invalid email or password");
         }
 
@@ -81,18 +107,32 @@ public class AuthService {
     /**
      * Activates a team member invited by {@code TeamService#invite}: sets
      * their real password, auto-logs them in. Requires the one-time token
-     * from the invite response, not just the email — the email alone is
-     * visible to every tenant member via {@code GET /api/v1/team}, so it
-     * can't be treated as a secret. Every failure path (unknown email,
+     * from the invite response, not just the email.
+     *
+     * <p>The token was added because {@code GET /api/v1/team} showed every
+     * pending invitee's email to any authenticated member, making the email
+     * useless as a secret. That endpoint is owner-only now, which removes
+     * that particular disclosure but not the reason for the token: an email
+     * address is guessable, relayed out of band, and often public. It stays
+     * the thing that proves the claimant is the invitee.
+     *
+     * <p>Every failure path (unknown email,
      * already-claimed, wrong token) returns the identical generic message so
      * none of them can be distinguished from the outside.
+     *
+     * <p>Identical in timing as well as in wording. Short-circuiting on the
+     * status check meant bcrypt only ran when the email really did have a
+     * pending invite, so a slow rejection said "yes, and it is still
+     * unclaimed" — the claim-status oracle this endpoint exists to deny, and
+     * a signal telling an attacker exactly when to start racing the invitee.
+     * {@link #verify} runs the same work either way.
      */
     @Transactional
     public AuthResponse claimInvite(ClaimInviteRequest request) {
         UserAccount user = userAccountRepository.findByEmail(request.email()).orElse(null);
+        boolean claimable = user != null && user.getStatus() == UserStatus.INVITED;
 
-        if (user == null || user.getStatus() != UserStatus.INVITED
-                || !passwordEncoder.matches(request.token(), user.getInviteTokenHash())) {
+        if (!verify(request.token(), claimable ? user.getInviteTokenHash() : null)) {
             throw ApiException.badRequest("Invalid or already-used invite");
         }
 

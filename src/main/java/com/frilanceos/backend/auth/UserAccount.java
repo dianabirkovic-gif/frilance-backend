@@ -64,9 +64,8 @@ public class UserAccount {
      * and returns to the owner (never persisted or transmitted in plaintext,
      * mirroring {@code passwordHash}). Null once the account is ACTIVE — see
      * {@link #activate}. Required, alongside the email, to claim an invite
-     * ({@code AuthService#claimInvite}) — email alone is not a secret since
-     * {@code GET /api/v1/team} shows every pending invitee's email to the
-     * whole tenant.
+     * ({@code AuthService#claimInvite}) — an email address is guessable and
+     * gets relayed out of band, so it proves nothing on its own.
      */
     @Column(name = "invite_token_hash")
     private String inviteTokenHash;

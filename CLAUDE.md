@@ -108,6 +108,20 @@ another.**
   the server, never shipped to the client).
 - Passwords: BCrypt via Spring Security's `PasswordEncoder` bean. Never log
   a password or token; never return a password hash in any DTO.
+- **An aggregate response is not one permission.** `DashboardService` builds
+  the Overview screen from six modules in a single payload, and only the
+  panel that looked financial was ever checked — so the revenue hero and the
+  ledger's amounts went to members granted `FINANCE = NONE`, on a screen
+  whose Finance panel correctly said "no access". Every panel is gated on
+  the section it draws from now. When you add one, gate it, and prefer
+  omitting the panel (null / empty list) over 403ing a screen the member is
+  otherwise entitled to. Omit rather than zero: a `₴0` reads as a fact.
+- **Identical error messages are only half of not leaking.** Response time
+  is the other half. `AuthService.verify` always performs one bcrypt
+  comparison — against a decoy hash when there is no real one — so "no such
+  account", "not claimable" and "wrong secret" cost the same. Short-circuiting
+  past the expensive check on the cheap condition is what reopens the oracle;
+  `login` and `claimInvite` both had it.
 
 ## Layering within a module
 

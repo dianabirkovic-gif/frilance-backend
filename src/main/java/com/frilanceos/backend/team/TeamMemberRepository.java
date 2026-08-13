@@ -9,8 +9,6 @@ public interface TeamMemberRepository extends JpaRepository<TeamMember, UUID> {
 
     List<TeamMember> findByOwnerIdOrderByLoadPercentDesc(UUID ownerId);
 
-    Optional<TeamMember> findByUserId(UUID userId);
-
     /**
      * {@code userId}, not this row's own id: {@code TeamMemberResponse.id} —
      * what the frontend/API contract actually calls a member's id — is the

@@ -405,6 +405,154 @@ class TeamIntegrationTest {
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
     }
 
+    /**
+     * The roster carries every member's email, their claim status and their
+     * whole access matrix — which is the shopping list for deciding what to
+     * attack and whose invite is still unclaimed. Owner-only, not
+     * any-authenticated-member.
+     */
+    @Test
+    void theRosterIsOwnerOnly() {
+        AuthResponse owner = registerAgencyOwner();
+        String email = "roster-" + UUID.randomUUID() + "@example.com";
+
+        ResponseEntity<InviteTeamMemberResponse> invite = restTemplate.exchange(
+                url("/api/v1/team/invite"), HttpMethod.POST,
+                new HttpEntity<>(new InviteTeamMemberRequest("Учасниця", email, Role.PROJECT_MANAGER,
+                        access(AccessLevel.FULL)), bearer(owner.accessToken())),
+                InviteTeamMemberResponse.class);
+        AuthResponse member = restTemplate.postForObject(url("/api/v1/auth/claim-invite"),
+                new ClaimInviteRequest(email, invite.getBody().inviteToken(), "memberpass1"), AuthResponse.class);
+
+        // FULL on every section, and it still doesn't reach the roster: team
+        // management isn't a grantable section.
+        ResponseEntity<String> asMember = restTemplate.exchange(url("/api/v1/team"), HttpMethod.GET,
+                new HttpEntity<>(bearer(member.accessToken())), String.class);
+        assertThat(asMember.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+
+        ResponseEntity<String> asOwner = restTemplate.exchange(url("/api/v1/team"), HttpMethod.GET,
+                new HttpEntity<>(bearer(owner.accessToken())), String.class);
+        assertThat(asOwner.getStatusCode()).isEqualTo(HttpStatus.OK);
+    }
+
+    /**
+     * Revoking deletes the account, so a token issued before the revoke would
+     * otherwise keep working for the rest of its 24h life — which is exactly
+     * the window revoke exists to close.
+     */
+    @Test
+    void aRevokedOwnersTokenStopsWorkingImmediately() {
+        AuthResponse ownerA = registerAgencyOwner();
+        UUID ownerAId = jwtService.parse(ownerA.accessToken()).userId();
+
+        userAccountRepository.deleteById(ownerAId);
+
+        ResponseEntity<String> afterDeletion = restTemplate.exchange(url("/api/v1/team"), HttpMethod.GET,
+                new HttpEntity<>(bearer(ownerA.accessToken())), String.class);
+        assertThat(afterDeletion.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+    }
+
+    /** Requirement #9 scopes revoke to pending invites; the UI only offers it there. */
+    @Test
+    void onlyAPendingInviteCanBeRevoked() {
+        AuthResponse owner = registerAgencyOwner();
+        String email = "revoke-" + UUID.randomUUID() + "@example.com";
+
+        ResponseEntity<InviteTeamMemberResponse> invite = restTemplate.exchange(
+                url("/api/v1/team/invite"), HttpMethod.POST,
+                new HttpEntity<>(new InviteTeamMemberRequest("Ще Не Активна", email, Role.SMM,
+                        access(AccessLevel.READ)), bearer(owner.accessToken())),
+                InviteTeamMemberResponse.class);
+        UUID memberId = invite.getBody().member().id();
+
+        restTemplate.postForObject(url("/api/v1/auth/claim-invite"),
+                new ClaimInviteRequest(email, invite.getBody().inviteToken(), "memberpass1"), AuthResponse.class);
+
+        ResponseEntity<String> revokeActive = restTemplate.exchange(url("/api/v1/team/" + memberId),
+                HttpMethod.DELETE, new HttpEntity<>(bearer(owner.accessToken())), String.class);
+        assertThat(revokeActive.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(userAccountRepository.findById(memberId)).isPresent();
+
+        String pendingEmail = "pending-" + UUID.randomUUID() + "@example.com";
+        ResponseEntity<InviteTeamMemberResponse> pending = restTemplate.exchange(
+                url("/api/v1/team/invite"), HttpMethod.POST,
+                new HttpEntity<>(new InviteTeamMemberRequest("Ще Запрошена", pendingEmail, Role.SMM,
+                        access(AccessLevel.READ)), bearer(owner.accessToken())),
+                InviteTeamMemberResponse.class);
+        UUID pendingId = pending.getBody().member().id();
+
+        ResponseEntity<String> revokePending = restTemplate.exchange(url("/api/v1/team/" + pendingId),
+                HttpMethod.DELETE, new HttpEntity<>(bearer(owner.accessToken())), String.class);
+        assertThat(revokePending.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+        assertThat(userAccountRepository.findById(pendingId)).isEmpty();
+    }
+
+    /**
+     * The roster is built from user_account, so anything the mutations key off
+     * has to be too. Keying them off the team_member join row — which only
+     * {@code invite} creates — meant an account that reached the tenant any
+     * other way (V4's demo seed, for one) listed in the UI behind an edit
+     * button that could only ever 404.
+     */
+    @Test
+    void accessIsEditableForAMemberWithNoTeamMemberJoinRow() {
+        AuthResponse owner = registerAgencyOwner();
+        UUID ownerId = jwtService.parse(owner.accessToken()).userId();
+
+        UserAccount seeded = new UserAccount("seeded-" + UUID.randomUUID() + "@example.com",
+                passwordEncoder.encode("password123"), "Засіяна Оксана", Role.SMM, WorkMode.AGENCY, ownerId);
+        userAccountRepository.save(seeded);
+
+        ResponseEntity<TeamMemberResponse> updated = restTemplate.exchange(
+                url("/api/v1/team/" + seeded.getId() + "/access"), HttpMethod.PATCH,
+                new HttpEntity<>(new UpdateMemberAccessRequest(
+                        access(AccessLevel.NONE, AppSection.FINANCE, AccessLevel.FULL)),
+                        bearer(owner.accessToken())),
+                TeamMemberResponse.class);
+
+        assertThat(updated.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(updated.getBody().access())
+                .containsEntry(AppSection.FINANCE, AccessLevel.FULL)
+                .containsEntry(AppSection.CLIENTS, AccessLevel.NONE);
+    }
+
+    /**
+     * Requirement #9's promise is that unknown email, already-claimed and
+     * wrong-token are indistinguishable. This pins the observable half —
+     * status and message. The other half is timing, which
+     * {@code AuthService#verify} handles by always doing one bcrypt
+     * comparison; that isn't asserted here because a wall-clock threshold on
+     * a shared CI box is a flaky test, not a proof.
+     */
+    @Test
+    void everyClaimFailureLooksTheSameFromOutside() {
+        AuthResponse owner = registerAgencyOwner();
+        String email = "oracle-" + UUID.randomUUID() + "@example.com";
+
+        ResponseEntity<InviteTeamMemberResponse> invite = restTemplate.exchange(
+                url("/api/v1/team/invite"), HttpMethod.POST,
+                new HttpEntity<>(new InviteTeamMemberRequest("Оракул", email, Role.SMM, access(AccessLevel.READ)),
+                        bearer(owner.accessToken())),
+                InviteTeamMemberResponse.class);
+
+        ResponseEntity<String> unknownEmail = restTemplate.postForEntity(url("/api/v1/auth/claim-invite"),
+                new ClaimInviteRequest("nobody-" + UUID.randomUUID() + "@example.com", UUID.randomUUID().toString(),
+                        "memberpass1"), String.class);
+        ResponseEntity<String> wrongToken = restTemplate.postForEntity(url("/api/v1/auth/claim-invite"),
+                new ClaimInviteRequest(email, UUID.randomUUID().toString(), "memberpass1"), String.class);
+
+        restTemplate.postForObject(url("/api/v1/auth/claim-invite"),
+                new ClaimInviteRequest(email, invite.getBody().inviteToken(), "memberpass1"), AuthResponse.class);
+        ResponseEntity<String> alreadyClaimed = restTemplate.postForEntity(url("/api/v1/auth/claim-invite"),
+                new ClaimInviteRequest(email, invite.getBody().inviteToken(), "memberpass1"), String.class);
+
+        assertThat(unknownEmail.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(wrongToken.getStatusCode()).isEqualTo(unknownEmail.getStatusCode());
+        assertThat(alreadyClaimed.getStatusCode()).isEqualTo(unknownEmail.getStatusCode());
+        assertThat(wrongToken.getBody()).contains("Invalid or already-used invite");
+        assertThat(alreadyClaimed.getBody()).contains("Invalid or already-used invite");
+    }
+
     private String url(String path) {
         return "http://localhost:" + port + path;
     }

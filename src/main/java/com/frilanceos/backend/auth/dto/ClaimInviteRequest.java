@@ -6,10 +6,10 @@ import jakarta.validation.constraints.Size;
 
 /**
  * Activates an INVITED account created by {@code TeamService#invite}. Email
- * alone does not prove the invitee is who they claim: {@code GET /api/v1/team}
- * shows every pending invitee's email to the whole tenant, so {@code token}
- * (the one-time secret the owner received from the invite response and
- * relayed out-of-band) is required too — see {@code AuthService#claimInvite}.
+ * alone does not prove the invitee is who they claim — it is guessable, and
+ * the invite itself is relayed out of band — so {@code token} (the one-time
+ * secret the owner received from the invite response) is required too. See
+ * {@code AuthService#claimInvite}.
  */
 public record ClaimInviteRequest(
         @NotBlank @Email String email,

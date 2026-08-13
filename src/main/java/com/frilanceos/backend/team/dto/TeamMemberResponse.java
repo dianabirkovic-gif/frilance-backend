@@ -9,10 +9,14 @@ import java.util.UUID;
 
 /**
  * {@code access} is what the roster's per-member matrix renders and what the
- * owner's edit dialog opens with. Visible to every tenant member, same as
- * the rest of this DTO — it says what a colleague may open, which is not a
- * secret, and no grant can be changed except through the owner-only
- * {@code PATCH /api/v1/team/{id}/access}.
+ * owner's edit dialog opens with.
+ *
+ * <p>Owner-only, along with every other endpoint in the team module. This
+ * previously claimed the roster was "not a secret" and served it to any
+ * authenticated member — but between them these fields name every colleague,
+ * their email, whether their invite is still unclaimed, and exactly which
+ * sections each one can reach. That is a target list, and there is no reason
+ * a teammate needs it.
  */
 public record TeamMemberResponse(
         UUID id,

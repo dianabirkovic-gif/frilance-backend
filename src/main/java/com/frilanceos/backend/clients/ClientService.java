@@ -92,6 +92,7 @@ public class ClientService {
     public ClientDetailDto createClient(SecurityUser currentUser, CreateClientRequest request) {
         accessService.requireEdit(currentUser, AppSection.CLIENTS);
         UUID tenantId = TenantContext.currentTenantId();
+        requireAssigneeInTenant(request.assigneeId(), tenantId);
         Client client = new Client(
                 tenantId, request.name(), request.niche(), request.assigneeId(), request.status(),
                 request.tariffPlan(), request.cooperationStartDate(), request.serviceCost(),
@@ -105,6 +106,7 @@ public class ClientService {
     public ClientDetailDto updateClient(SecurityUser currentUser, UUID clientId, UpdateClientRequest request) {
         accessService.requireEdit(currentUser, AppSection.CLIENTS);
         Client client = findVisibleOrThrow(currentUser, clientId);
+        requireAssigneeInTenant(request.assigneeId(), TenantContext.currentTenantId());
         client.update(
                 request.name(), request.niche(), request.assigneeId(), request.status(), request.tariffPlan(),
                 request.cooperationStartDate(), request.serviceCost(), request.contactName(),
@@ -191,6 +193,30 @@ public class ClientService {
                 client.getContactEmail(),
                 client.getStage().name(),
                 activity);
+    }
+
+    /**
+     * The assignee has to be an account in this tenant, checked on write. Two
+     * things go wrong otherwise: {@code resolveAssignee} reads the row back by
+     * id with no tenant filter, so any id from another agency returns that
+     * person's real name into this tenant's client list; and a client assigned
+     * outside the tenant is invisible to every member scoped by
+     * {@code allClients} (see {@code findVisibleOrThrow}) — a row nobody but
+     * the owner can ever open again.
+     *
+     * <p>A null assignee is legitimate — an unassigned client — so only a
+     * present id is checked.
+     */
+    private void requireAssigneeInTenant(UUID assigneeId, UUID tenantId) {
+        if (assigneeId == null) {
+            return;
+        }
+        boolean inTenant = userAccountRepository.findById(assigneeId)
+                .map(account -> account.tenantId().equals(tenantId))
+                .orElse(false);
+        if (!inTenant) {
+            throw ApiException.badRequest("Assignee is not a member of this team");
+        }
     }
 
     private UserAccount resolveAssignee(UUID assigneeId) {

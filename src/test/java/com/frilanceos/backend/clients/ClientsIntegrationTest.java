@@ -11,6 +11,7 @@ import com.frilanceos.backend.auth.dto.RegisterRequest;
 import com.frilanceos.backend.clients.dto.ClientResponse.ClientListItemDto;
 import com.frilanceos.backend.common.security.JwtService;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -122,6 +123,38 @@ class ClientsIntegrationTest {
 
         assertThat(response.getBody()).hasSize(1);
         assertThat(response.getBody()[0].name()).isEqualTo("Клієнт СММ");
+    }
+
+    /**
+     * The assignee id arrives from the client and was stored unchecked, while
+     * {@code resolveAssignee} reads the account back by id with no tenant
+     * filter — so an id belonging to another agency came back as that
+     * person's real name in this tenant's client list. It also produced a row
+     * no scoped member could ever open again, since visibility is "assigned
+     * to me".
+     */
+    @Test
+    void aClientCannotBeAssignedToSomeoneOutsideTheTenant() {
+        AuthResponse ownerA = registerAgencyOwner();
+        AuthResponse ownerB = registerAgencyOwner();
+        UUID ownerBId = jwtService.parse(ownerB.accessToken()).userId();
+
+        UserAccount smmOfB = new UserAccount("smm-of-b-" + UUID.randomUUID() + "@example.com",
+                passwordEncoder.encode("password123"), "Чужа СММ", Role.SMM, WorkMode.AGENCY, ownerBId);
+        userAccountRepository.save(smmOfB);
+
+        ResponseEntity<String> response = restTemplate.exchange(url("/api/v1/clients"), HttpMethod.POST,
+                new HttpEntity<>(Map.of(
+                        "name", "Клієнт A",
+                        "status", "ACTIVE",
+                        "assigneeId", smmOfB.getId().toString(),
+                        "contactName", "Ігор Петренко",
+                        "contactPhone", "+380501234567",
+                        "contactEmail", "igor@example.com"), bearer(ownerA.accessToken())),
+                String.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(response.getBody()).doesNotContain("Чужа СММ");
     }
 
     @Test

@@ -31,8 +31,8 @@ public class TeamController {
     }
 
     @GetMapping
-    public ResponseEntity<List<TeamMemberResponse>> listTeam() {
-        return ResponseEntity.ok(teamService.listTeam());
+    public ResponseEntity<List<TeamMemberResponse>> listTeam(@AuthenticationPrincipal SecurityUser currentUser) {
+        return ResponseEntity.ok(teamService.listTeam(currentUser));
     }
 
     @PostMapping("/invite")

@@ -53,19 +53,39 @@ public class TeamService {
         this.passwordEncoder = passwordEncoder;
     }
 
+    /**
+     * Owner-only, like every other endpoint here. The roster is not innocuous
+     * reading: it carries each member's email, their pending/active status and
+     * their full access matrix — i.e. exactly which sections are worth
+     * attacking and who is still unclaimed.
+     */
     @Transactional(readOnly = true)
-    public List<TeamMemberResponse> listTeam() {
+    public List<TeamMemberResponse> listTeam(SecurityUser currentUser) {
+        requireOwner(currentUser, "Only the agency owner can view the team");
+
         UUID tenantId = TenantContext.currentTenantId();
         return userAccountRepository.findByAgencyOwnerId(tenantId).stream()
                 .map(this::toResponse)
                 .toList();
     }
 
+    /**
+     * The team module's single authorization gate. Checks the account behind
+     * the token still exists as well as the role on it: tokens live 24h and
+     * {@link #revoke} deletes outright, so a role claim alone would keep a
+     * deleted account working for the rest of its token's life — the very
+     * window revoke exists to close.
+     */
+    private void requireOwner(SecurityUser currentUser, String message) {
+        if (!RoleAccessPolicy.forRole(currentUser.getRole()).canManageTeam()
+                || !userAccountRepository.existsById(currentUser.getUserId())) {
+            throw ApiException.forbidden(message);
+        }
+    }
+
     @Transactional
     public InviteTeamMemberResponse invite(SecurityUser currentUser, InviteTeamMemberRequest request) {
-        if (!RoleAccessPolicy.forRole(currentUser.getRole()).canManageTeam()) {
-            throw ApiException.forbidden("Only the agency owner can invite team members");
-        }
+        requireOwner(currentUser, "Only the agency owner can invite team members");
         if (!INVITABLE_ROLES.contains(request.role())) {
             throw ApiException.badRequest(
                     "Role must be one of " + INVITABLE_ROLES.stream().map(Role::name).sorted().toList());
@@ -90,27 +110,34 @@ public class TeamService {
     }
 
     /**
-     * Owner-only: deletes a team member's account outright — the only way to
-     * undo a bad invite, since re-inviting the same email 409s while the old
-     * account still exists. Also the recovery path if an invite is
-     * hijacked (see freelance-all/new-requirements.md): revoke, then
-     * re-invite with a fresh token.
+     * Owner-only: cancels a still-pending invite by deleting the account
+     * outright — the only way to undo a bad one, since re-inviting the same
+     * email 409s while the old account still exists. Also the recovery path
+     * if an invite is hijacked (see freelance-all/new-requirements.md):
+     * revoke, then re-invite with a fresh token.
+     *
+     * <p>INVITED only, deliberately. Requirement #9 scopes this to pending
+     * invites and the UI only offers it on INVITED rows; deleting an ACTIVE
+     * teammate is a different feature that has to decide what happens to the
+     * clients assigned to them, and it should not arrive by accident through
+     * an endpoint that was built to fix typos.
      *
      * <p>{@code userId} is what {@code TeamMemberResponse.id} actually is
-     * (see {@code toResponse}) — the linked {@code UserAccount}'s id, not
-     * this row's own {@code TeamMember} primary key.
+     * (see {@code toResponse}) — the {@code UserAccount}'s id, not the
+     * {@code TeamMember} row's own primary key.
      */
     @Transactional
     public void revoke(SecurityUser currentUser, UUID userId) {
-        if (!RoleAccessPolicy.forRole(currentUser.getRole()).canManageTeam()) {
-            throw ApiException.forbidden("Only the agency owner can remove team members");
-        }
+        requireOwner(currentUser, "Only the agency owner can remove team members");
 
         UUID tenantId = TenantContext.currentTenantId();
-        TeamMember member = teamMemberRepository.findByUserIdAndOwnerId(userId, tenantId)
-                .orElseThrow(() -> ApiException.notFound("Team member not found"));
+        UserAccount user = tenantMember(userId, tenantId);
+        if (user.getStatus() != UserStatus.INVITED) {
+            throw ApiException.badRequest("Only a pending invite can be revoked");
+        }
 
-        teamMemberRepository.delete(member);
+        teamMemberRepository.findByUserIdAndOwnerId(userId, tenantId)
+                .ifPresent(teamMemberRepository::delete);
         userAccountRepository.deleteById(userId);
     }
 
@@ -120,27 +147,39 @@ public class TeamService {
      * database rather than from their token, so there is no window where a
      * revoked section stays reachable until they log in again.
      *
-     * <p>Scoped to the tenant's own {@code team_member} rows, so an owner
-     * cannot reach an account in another agency by id. Only invited members
-     * have stored grants at all: an OWNER/FREELANCER's access is implied by
-     * owning the tenant and has no row here to edit.
+     * <p>Scoped to the tenant's own accounts, so an owner cannot reach an
+     * account in another agency by id. Only invited members have stored
+     * grants at all: an OWNER/FREELANCER's access is implied by owning the
+     * tenant, so there is nothing here to edit and the attempt is rejected
+     * rather than silently writing grants that {@code effectiveAccess} will
+     * always override.
      */
     @Transactional
     public TeamMemberResponse updateAccess(SecurityUser currentUser, UUID userId, UpdateMemberAccessRequest request) {
-        if (!RoleAccessPolicy.forRole(currentUser.getRole()).canManageTeam()) {
-            throw ApiException.forbidden("Only the agency owner can change access");
-        }
+        requireOwner(currentUser, "Only the agency owner can change access");
         MemberAccess access = validAccess(request.access());
 
         UUID tenantId = TenantContext.currentTenantId();
-        TeamMember member = teamMemberRepository.findByUserIdAndOwnerId(userId, tenantId)
-                .orElseThrow(() -> ApiException.notFound("Team member not found"));
-        UserAccount user = userAccountRepository.findById(userId)
-                .orElseThrow(() -> ApiException.notFound("Team member not found"));
+        UserAccount user = tenantMember(userId, tenantId);
+        if (RoleAccessPolicy.forRole(user.getRole()).ownsTenant()) {
+            throw ApiException.badRequest("An account that owns the tenant already has full access");
+        }
 
         user.replaceAccess(access);
 
-        return toResponse(user, member);
+        return toResponse(user);
+    }
+
+    /**
+     * Both mutations key off {@code user_account}, which is what the roster is
+     * built from — not off {@code team_member}, which only {@link #invite}
+     * ever links. Keying off the join row meant any account that reached the
+     * tenant another way (the demo seed in V4, for one) listed in the UI with
+     * an edit button that could only ever 404.
+     */
+    private UserAccount tenantMember(UUID userId, UUID tenantId) {
+        return userAccountRepository.findByIdAndAgencyOwnerId(userId, tenantId)
+                .orElseThrow(() -> ApiException.notFound("Team member not found"));
     }
 
     /**
@@ -167,7 +206,8 @@ public class TeamService {
     }
 
     private TeamMemberResponse toResponse(UserAccount user) {
-        return toResponse(user, teamMemberRepository.findByUserId(user.getId()).orElse(null));
+        return toResponse(user, teamMemberRepository.findByUserIdAndOwnerId(user.getId(), user.tenantId())
+                .orElse(null));
     }
 
     private TeamMemberResponse toResponse(UserAccount user, TeamMember member) {

@@ -2,6 +2,8 @@ package com.frilanceos.backend.dashboard;
 
 import com.frilanceos.backend.auth.AccessService;
 import com.frilanceos.backend.auth.AppSection;
+import com.frilanceos.backend.auth.MemberAccess;
+import com.frilanceos.backend.auth.RoleAccessPolicy;
 import com.frilanceos.backend.clients.Client;
 import com.frilanceos.backend.clients.ClientRepository;
 import com.frilanceos.backend.clients.ClientStatus;
@@ -86,20 +88,39 @@ public class DashboardService {
         this.accessService = accessService;
     }
 
+    /**
+     * Overview is the one screen every member gets, but each panel on it is
+     * still drawn from a section the member may not have been granted — so
+     * every panel is gated on its own source section, not just the obviously
+     * financial one. A panel the member can't see comes back empty (or null,
+     * for the revenue hero) rather than 403: the screen is a single response
+     * and the rest of it is legitimately theirs.
+     *
+     * <p>Read the whole matrix once. {@code accessFor} is a primary-key
+     * lookup, but calling it per panel would turn one query into five for no
+     * added correctness — the grants can't change mid-request.
+     */
     @Transactional(readOnly = true)
     public DashboardOverviewResponse getOverview(SecurityUser currentUser) {
         UUID tenantId = TenantContext.currentTenantId();
         LocalDate today = LocalDate.now();
 
+        MemberAccess access = accessService.accessFor(currentUser);
+        boolean canViewFinance = access.canView(AppSection.FINANCE);
+        // The roster is owner-only, so the workload panel — the same names, plus
+        // how loaded each one is — has to be too, or it just reprints what
+        // GET /api/v1/team refuses to hand over.
+        boolean canViewTeam = RoleAccessPolicy.forRole(currentUser.getRole()).canManageTeam();
+
         return new DashboardOverviewResponse(
                 formatDateLabel(today),
                 greeting(currentUser),
-                buildRevenue(tenantId, today),
-                buildAttentionItems(tenantId),
-                buildContentPlanWeek(tenantId, today),
-                buildFinanceSummary(tenantId, today, currentUser),
-                buildTeamWorkload(tenantId),
-                buildEventLedger(tenantId));
+                canViewFinance ? buildRevenue(tenantId, today) : null,
+                access.canView(AppSection.CLIENTS) ? buildAttentionItems(tenantId) : List.of(),
+                access.canView(AppSection.CONTENT) ? buildContentPlanWeek(tenantId, today) : List.of(),
+                buildFinanceSummary(tenantId, today, canViewFinance),
+                canViewTeam ? buildTeamWorkload(tenantId) : List.of(),
+                buildEventLedger(tenantId, canViewFinance));
     }
 
     private String formatDateLabel(LocalDate date) {
@@ -208,12 +229,11 @@ public class DashboardService {
                 .toList();
     }
 
-    private FinanceSummary buildFinanceSummary(UUID tenantId, LocalDate today, SecurityUser currentUser) {
-        if (!accessService.accessFor(currentUser).canView(AppSection.FINANCE)) {
+    private FinanceSummary buildFinanceSummary(UUID tenantId, LocalDate today, boolean canViewFinance) {
+        if (!canViewFinance) {
             // FR-09: a member without the Finance grant sees no agency-wide picture at
-            // all. Empty rows rather than a 403: the Overview screen is one response
-            // and the rest of it is still theirs to see (the frontend renders this as
-            // FinanceStrip's "no access" state).
+            // all. Empty rows rather than a 403 — see getOverview. The frontend renders
+            // this as FinanceStrip's "no access" state.
             return new FinanceSummary(List.of());
         }
 
@@ -264,19 +284,29 @@ public class DashboardService {
                 .toList();
     }
 
-    private List<LedgerEntryDto> buildEventLedger(UUID tenantId) {
+    /**
+     * The ledger is an activity feed, not a finance report, so it isn't gated
+     * wholesale — but the money on it is: without the Finance grant the
+     * amount and its IN/OUT direction are withheld, which is the same thing
+     * an entry that was never monetary looks like. The description stays,
+     * because "who did what" is what the feed is for.
+     */
+    private List<LedgerEntryDto> buildEventLedger(UUID tenantId, boolean canViewFinance) {
         return eventLogEntryRepository
                 .findByOwnerIdOrderByOccurredAtDesc(tenantId, PageRequest.of(0, 10))
                 .stream()
-                .map(entry -> new LedgerEntryDto(
-                        entry.getOccurredAt().atZone(ZoneOffset.UTC).toLocalTime()
-                                .format(DateTimeFormatter.ofPattern("HH:mm")),
-                        entry.getActorInitials(),
-                        entry.getActorName(),
-                        entry.getDescription(),
-                        entry.getTag().name(),
-                        entry.getAmount(),
-                        entry.getAmount() == null ? "NONE" : entry.getAmount().signum() >= 0 ? "IN" : "OUT"))
+                .map(entry -> {
+                    BigDecimal amount = canViewFinance ? entry.getAmount() : null;
+                    return new LedgerEntryDto(
+                            entry.getOccurredAt().atZone(ZoneOffset.UTC).toLocalTime()
+                                    .format(DateTimeFormatter.ofPattern("HH:mm")),
+                            entry.getActorInitials(),
+                            entry.getActorName(),
+                            entry.getDescription(),
+                            entry.getTag().name(),
+                            amount,
+                            amount == null ? "NONE" : amount.signum() >= 0 ? "IN" : "OUT");
+                })
                 .toList();
     }
 }
