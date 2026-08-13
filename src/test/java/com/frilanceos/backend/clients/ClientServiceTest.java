@@ -3,10 +3,13 @@ package com.frilanceos.backend.clients;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.frilanceos.backend.auth.AccessService;
+import com.frilanceos.backend.auth.AppSection;
 import com.frilanceos.backend.auth.Role;
 import com.frilanceos.backend.auth.UserAccountRepository;
 import com.frilanceos.backend.clients.dto.ClientResponse.ClientListItemDto;
@@ -39,6 +42,8 @@ class ClientServiceTest {
     private PostRepository postRepository;
     @Mock
     private EventLogEntryRepository eventLogEntryRepository;
+    @Mock
+    private AccessService accessService;
 
     private ClientService clientService;
 
@@ -48,7 +53,7 @@ class ClientServiceTest {
     @BeforeEach
     void setUp() {
         clientService = new ClientService(clientRepository, userAccountRepository, postRepository,
-                eventLogEntryRepository);
+                eventLogEntryRepository, accessService);
         TenantContext.set(tenantId, tenantId);
     }
 
@@ -86,6 +91,11 @@ class ClientServiceTest {
         verify(clientRepository, never()).findByOwnerIdAndAssigneeId(any(), any());
     }
 
+    /**
+     * The two checks are independent (see ClientService's Javadoc): the grant
+     * let this SMM open the section at all, and FR-05's role scoping is what
+     * narrows the rows to the ones assigned to them.
+     */
     @Test
     void smmOnlySeesClientsAssignedToThem() {
         SecurityUser smm = new SecurityUser(smmUserId, tenantId, Role.SMM);
@@ -103,13 +113,22 @@ class ClientServiceTest {
         verify(clientRepository, never()).findByOwnerId(any());
     }
 
+    /**
+     * Deleting is gated on the member's CLIENTS grant now, not on their role
+     * (requirement #10) — an SMM the owner gave FULL may delete, and the PM in
+     * the next test may not without it.
+     */
     @Test
-    void smmCannotDeleteAClient() {
-        SecurityUser smm = new SecurityUser(smmUserId, tenantId, Role.SMM);
+    void aReadOnlyClientsGrantCannotDeleteAClient() {
+        SecurityUser pm = new SecurityUser(UUID.randomUUID(), tenantId, Role.PROJECT_MANAGER);
+        doThrow(ApiException.forbidden("Read-only access to clients"))
+                .when(accessService).requireEdit(pm, AppSection.CLIENTS);
 
-        assertThatThrownBy(() -> clientService.deleteClient(smm, UUID.randomUUID()))
+        assertThatThrownBy(() -> clientService.deleteClient(pm, UUID.randomUUID()))
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> assertThat(((ApiException) ex).getStatus().value()).isEqualTo(403));
+
+        verify(clientRepository, never()).delete(any());
     }
 
     @Test

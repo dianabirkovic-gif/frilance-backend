@@ -1,7 +1,7 @@
 package com.frilanceos.backend.dashboard;
 
-import com.frilanceos.backend.auth.RoleAccessPolicy;
-import com.frilanceos.backend.auth.Role;
+import com.frilanceos.backend.auth.AccessService;
+import com.frilanceos.backend.auth.AppSection;
 import com.frilanceos.backend.clients.Client;
 import com.frilanceos.backend.clients.ClientRepository;
 import com.frilanceos.backend.clients.ClientStatus;
@@ -68,19 +68,22 @@ public class DashboardService {
     private final MonthlyGoalRepository monthlyGoalRepository;
     private final TeamMemberRepository teamMemberRepository;
     private final EventLogEntryRepository eventLogEntryRepository;
+    private final AccessService accessService;
 
     public DashboardService(ClientRepository clientRepository,
                              PostRepository postRepository,
                              FinanceEntryRepository financeEntryRepository,
                              MonthlyGoalRepository monthlyGoalRepository,
                              TeamMemberRepository teamMemberRepository,
-                             EventLogEntryRepository eventLogEntryRepository) {
+                             EventLogEntryRepository eventLogEntryRepository,
+                             AccessService accessService) {
         this.clientRepository = clientRepository;
         this.postRepository = postRepository;
         this.financeEntryRepository = financeEntryRepository;
         this.monthlyGoalRepository = monthlyGoalRepository;
         this.teamMemberRepository = teamMemberRepository;
         this.eventLogEntryRepository = eventLogEntryRepository;
+        this.accessService = accessService;
     }
 
     @Transactional(readOnly = true)
@@ -94,7 +97,7 @@ public class DashboardService {
                 buildRevenue(tenantId, today),
                 buildAttentionItems(tenantId),
                 buildContentPlanWeek(tenantId, today),
-                buildFinanceSummary(tenantId, today, currentUser.getRole()),
+                buildFinanceSummary(tenantId, today, currentUser),
                 buildTeamWorkload(tenantId),
                 buildEventLedger(tenantId));
     }
@@ -205,9 +208,12 @@ public class DashboardService {
                 .toList();
     }
 
-    private FinanceSummary buildFinanceSummary(UUID tenantId, LocalDate today, Role role) {
-        if (!RoleAccessPolicy.forRole(role).financeAccess()) {
-            // FR-09: SMM/Targetolog see only their own payout, never the agency-wide picture.
+    private FinanceSummary buildFinanceSummary(UUID tenantId, LocalDate today, SecurityUser currentUser) {
+        if (!accessService.accessFor(currentUser).canView(AppSection.FINANCE)) {
+            // FR-09: a member without the Finance grant sees no agency-wide picture at
+            // all. Empty rows rather than a 403: the Overview screen is one response
+            // and the rest of it is still theirs to see (the frontend renders this as
+            // FinanceStrip's "no access" state).
             return new FinanceSummary(List.of());
         }
 

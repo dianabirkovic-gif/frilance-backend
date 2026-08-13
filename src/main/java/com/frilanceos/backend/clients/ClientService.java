@@ -1,5 +1,7 @@
 package com.frilanceos.backend.clients;
 
+import com.frilanceos.backend.auth.AccessService;
+import com.frilanceos.backend.auth.AppSection;
 import com.frilanceos.backend.auth.RoleAccessPolicy;
 import com.frilanceos.backend.auth.UserAccount;
 import com.frilanceos.backend.auth.UserAccountRepository;
@@ -32,6 +34,13 @@ import org.springframework.transaction.annotation.Transactional;
  * {@code TenantContext.currentTenantId()} — see this repo's CLAUDE.md
  * "Tenant isolation" section before adding a query here that doesn't filter
  * by owner id.
+ *
+ * <p>Two independent access checks apply here and it matters that they stay
+ * separate: {@link AccessService} decides whether the member may open the
+ * Clients section at all and whether they may write in it (the owner's
+ * per-member grant), while {@link RoleAccessPolicy#forRole}'s
+ * {@code allClients} decides <em>which</em> clients they see once inside —
+ * FR-05's rule that an SMM sees only clients assigned to them.
  */
 @Service
 public class ClientService {
@@ -49,17 +58,21 @@ public class ClientService {
     private final UserAccountRepository userAccountRepository;
     private final PostRepository postRepository;
     private final EventLogEntryRepository eventLogEntryRepository;
+    private final AccessService accessService;
 
     public ClientService(ClientRepository clientRepository, UserAccountRepository userAccountRepository,
-                          PostRepository postRepository, EventLogEntryRepository eventLogEntryRepository) {
+                          PostRepository postRepository, EventLogEntryRepository eventLogEntryRepository,
+                          AccessService accessService) {
         this.clientRepository = clientRepository;
         this.userAccountRepository = userAccountRepository;
         this.postRepository = postRepository;
         this.eventLogEntryRepository = eventLogEntryRepository;
+        this.accessService = accessService;
     }
 
     @Transactional(readOnly = true)
     public List<ClientListItemDto> listClients(SecurityUser currentUser) {
+        accessService.requireView(currentUser, AppSection.CLIENTS);
         UUID tenantId = TenantContext.currentTenantId();
         LocalDate today = LocalDate.now();
 
@@ -70,12 +83,14 @@ public class ClientService {
 
     @Transactional(readOnly = true)
     public ClientDetailDto getClient(SecurityUser currentUser, UUID clientId) {
+        accessService.requireView(currentUser, AppSection.CLIENTS);
         Client client = findVisibleOrThrow(currentUser, clientId);
         return toDetail(client, LocalDate.now());
     }
 
     @Transactional
     public ClientDetailDto createClient(SecurityUser currentUser, CreateClientRequest request) {
+        accessService.requireEdit(currentUser, AppSection.CLIENTS);
         UUID tenantId = TenantContext.currentTenantId();
         Client client = new Client(
                 tenantId, request.name(), request.niche(), request.assigneeId(), request.status(),
@@ -88,6 +103,7 @@ public class ClientService {
 
     @Transactional
     public ClientDetailDto updateClient(SecurityUser currentUser, UUID clientId, UpdateClientRequest request) {
+        accessService.requireEdit(currentUser, AppSection.CLIENTS);
         Client client = findVisibleOrThrow(currentUser, clientId);
         client.update(
                 request.name(), request.niche(), request.assigneeId(), request.status(), request.tariffPlan(),
@@ -99,6 +115,7 @@ public class ClientService {
     @Transactional
     public ClientDetailDto updateClientStatus(SecurityUser currentUser, UUID clientId,
                                                UpdateClientStatusRequest request) {
+        accessService.requireEdit(currentUser, AppSection.CLIENTS);
         Client client = findVisibleOrThrow(currentUser, clientId);
         client.updateStatus(request.status());
         return toDetail(client, LocalDate.now());
@@ -106,9 +123,7 @@ public class ClientService {
 
     @Transactional
     public void deleteClient(SecurityUser currentUser, UUID clientId) {
-        if (!RoleAccessPolicy.forRole(currentUser.getRole()).canDelete()) {
-            throw ApiException.forbidden("Role is not allowed to delete clients");
-        }
+        accessService.requireEdit(currentUser, AppSection.CLIENTS);
         Client client = findVisibleOrThrow(currentUser, clientId);
         clientRepository.delete(client);
     }

@@ -85,11 +85,21 @@ another.**
   `sub` (user id), `role`, `tenantId`. One access token, no refresh-token
   rotation yet — acceptable for local/demo use, not for anything real. If
   you add refresh tokens, rotate them server-side and store only a hash.
-- `Role` and `RoleAccessPolicy` mirror the SRS's `ROLE_ACCESS` table
-  (FR-03). When a feature needs a role check, add/read the flag on
-  `RoleAccessPolicy.Access` rather than hardcoding `role == Role.OWNER`
-  checks scattered through services — see `DashboardService.buildFinanceSummary`
-  for the pattern (check `financeAccess()`, don't enumerate roles).
+- Section access (Clients / Content / Target / Finance / Analytics) is
+  **per member, not per role**: the agency owner grants NONE/READ/FULL for
+  each section when inviting someone and can change it afterwards (see
+  `freelance-all/new-requirements.md` #10, which supersedes #8). Guard a
+  section with `AccessService.requireView`/`requireEdit` — see
+  `ClientService` for the pattern — never by enumerating roles. Grants are
+  read from the database on each check, not carried in the JWT, so an
+  owner's change applies to the member's current session; don't "optimize"
+  that into a token claim without solving the revocation problem it creates.
+- `RoleAccessPolicy` is what's left of role-derived access, and it's
+  deliberately small: `ownsTenant` (an OWNER/FREELANCER is the tenant, so
+  their access is full by construction), `canManageTeam`, and `allClients`
+  (FR-05's rule that an SMM sees only their assigned clients — row scoping,
+  orthogonal to the None/Read/Full axis). If a new feature needs a check
+  that isn't one of those, it's a section grant, not a role flag.
 - Only FR-01 (freelancer email/password) is implemented in `AuthService`.
   FR-02 (agency owner/PM real login, SMM/targetolog shared team password
   verified server-side + anonymous session) is not — do not fake it by
@@ -184,7 +194,10 @@ Controller → Service → Repository. Concretely:
    DTOs as records, `Controller` under `/api/v1/<module>`.
 3. Add a Flyway migration for the new table(s), including the `owner_id`
    index.
-4. Wire RBAC via `RoleAccessPolicy` if the FR has an access rule.
+4. Wire access: if the module is one of the grantable sections (see
+   `AppSection`), guard its endpoints with `AccessService.requireView`/
+   `requireEdit`. Use `RoleAccessPolicy` only for the role-derived rules it
+   still owns (see Security section).
 5. If the module should feed the dashboard (most will), extend
    `DashboardService`/`DashboardOverviewResponse` rather than having the
    frontend call two endpoints for one screen.

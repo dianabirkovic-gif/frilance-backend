@@ -1,5 +1,6 @@
 package com.frilanceos.backend.auth;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -7,11 +8,17 @@ import org.springframework.data.jpa.repository.JpaRepository;
 /**
  * Deliberately not a repository over a {@code TenantScopedEntity}: user
  * accounts are looked up by email (login) or id (JWT resolution), never by
- * tenant, so the usual "filter by ownerId" rule does not apply here.
+ * tenant, so the usual "filter by ownerId" rule does not apply here. The one
+ * exception is {@link #findByAgencyOwnerId}, used by the Team module to list
+ * an agency's PM/SMM/Targetolog members — {@code agencyOwnerId} there *is*
+ * the tenant-scoping key (see {@link UserAccount#tenantId()}), so filtering
+ * by it is the isolation boundary, not a violation of it.
  */
 public interface UserAccountRepository extends JpaRepository<UserAccount, UUID> {
 
     Optional<UserAccount> findByEmail(String email);
 
     boolean existsByEmail(String email);
+
+    List<UserAccount> findByAgencyOwnerId(UUID agencyOwnerId);
 }

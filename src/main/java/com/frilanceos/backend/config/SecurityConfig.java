@@ -43,6 +43,10 @@ public class SecurityConfig {
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
+                        // Ahead of the /auth/** wildcard below, which would otherwise make
+                        // it anonymous — /auth/me answers "who am I and what may I see",
+                        // so it needs the token that names the caller.
+                        .requestMatchers("/api/v1/auth/me").authenticated()
                         .requestMatchers("/api/v1/auth/**", "/docs/**", "/swagger-ui/**", "/v3/api-docs/**",
                                 "/actuator/health")
                         .permitAll()

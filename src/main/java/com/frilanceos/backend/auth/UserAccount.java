@@ -1,13 +1,21 @@
 package com.frilanceos.backend.auth;
 
+import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
+import jakarta.persistence.ElementCollection;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.MapKeyColumn;
+import jakarta.persistence.MapKeyEnumerated;
 import jakarta.persistence.Table;
 import java.time.Instant;
+import java.util.EnumMap;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -47,6 +55,42 @@ public class UserAccount {
     @Column(name = "agency_owner_id")
     private UUID agencyOwnerId;
 
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    private UserStatus status;
+
+    /**
+     * BCrypt hash of the one-time secret {@code TeamService#invite} generates
+     * and returns to the owner (never persisted or transmitted in plaintext,
+     * mirroring {@code passwordHash}). Null once the account is ACTIVE — see
+     * {@link #activate}. Required, alongside the email, to claim an invite
+     * ({@code AuthService#claimInvite}) — email alone is not a secret since
+     * {@code GET /api/v1/team} shows every pending invitee's email to the
+     * whole tenant.
+     */
+    @Column(name = "invite_token_hash")
+    private String inviteTokenHash;
+
+    /**
+     * Per-section grants set by the agency owner (requirement #10) — the
+     * whole of what an invited PM/SMM/Targetolog may do, since
+     * {@link RoleAccessPolicy} no longer decides section access for them.
+     * Read on every access check, and never more than five rows, so it is
+     * fetched eagerly rather than risking a lazy load outside a transaction
+     * in the DTO mapping.
+     *
+     * <p>Left empty for an OWNER/FREELANCER: they are their own tenant and
+     * get {@code MemberAccess.uniform(FULL)} by construction — see
+     * {@code AccessService#accessFor}.
+     */
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "member_access", joinColumns = @JoinColumn(name = "user_id"))
+    @MapKeyEnumerated(EnumType.STRING)
+    @MapKeyColumn(name = "section")
+    @Enumerated(EnumType.STRING)
+    @Column(name = "level", nullable = false)
+    private Map<AppSection, AccessLevel> access = new EnumMap<>(AppSection.class);
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
@@ -55,12 +99,21 @@ public class UserAccount {
 
     public UserAccount(String email, String passwordHash, String fullName, Role role, WorkMode workMode,
                         UUID agencyOwnerId) {
+        this(email, passwordHash, fullName, role, workMode, agencyOwnerId, UserStatus.ACTIVE, null,
+                RoleAccessPolicy.defaultAccessFor(role));
+    }
+
+    public UserAccount(String email, String passwordHash, String fullName, Role role, WorkMode workMode,
+                        UUID agencyOwnerId, UserStatus status, String inviteTokenHash, MemberAccess access) {
         this.email = email;
         this.passwordHash = passwordHash;
         this.fullName = fullName;
         this.role = role;
         this.workMode = workMode;
         this.agencyOwnerId = agencyOwnerId;
+        this.status = status;
+        this.inviteTokenHash = inviteTokenHash;
+        this.access = new EnumMap<>(access.levels());
         this.createdAt = Instant.now();
     }
 
@@ -97,7 +150,32 @@ public class UserAccount {
         return agencyOwnerId;
     }
 
+    public UserStatus getStatus() {
+        return status;
+    }
+
+    public String getInviteTokenHash() {
+        return inviteTokenHash;
+    }
+
+    public MemberAccess getAccess() {
+        return new MemberAccess(access);
+    }
+
+    /** Owner-only, via {@code TeamService#updateAccess} — replaces the whole matrix, not one section. */
+    public void replaceAccess(MemberAccess replacement) {
+        access.clear();
+        access.putAll(replacement.levels());
+    }
+
     public Instant getCreatedAt() {
         return createdAt;
+    }
+
+    /** Called by {@code AuthService#claimInvite} — sets a real password, flips the account to ACTIVE, and burns the invite token so it can't be reused. */
+    public void activate(String passwordHash) {
+        this.passwordHash = passwordHash;
+        this.status = UserStatus.ACTIVE;
+        this.inviteTokenHash = null;
     }
 }

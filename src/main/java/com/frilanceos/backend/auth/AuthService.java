@@ -1,10 +1,13 @@
 package com.frilanceos.backend.auth;
 
 import com.frilanceos.backend.auth.dto.AuthResponse;
+import com.frilanceos.backend.auth.dto.ClaimInviteRequest;
+import com.frilanceos.backend.auth.dto.CurrentUserResponse;
 import com.frilanceos.backend.auth.dto.LoginRequest;
 import com.frilanceos.backend.auth.dto.RegisterRequest;
 import com.frilanceos.backend.common.exception.ApiException;
 import com.frilanceos.backend.common.security.JwtService;
+import com.frilanceos.backend.common.security.SecurityUser;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,12 +24,14 @@ public class AuthService {
     private final UserAccountRepository userAccountRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
+    private final AccessService accessService;
 
     public AuthService(UserAccountRepository userAccountRepository, PasswordEncoder passwordEncoder,
-                        JwtService jwtService) {
+                        JwtService jwtService, AccessService accessService) {
         this.userAccountRepository = userAccountRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
+        this.accessService = accessService;
     }
 
     @Transactional
@@ -49,9 +54,18 @@ public class AuthService {
                 null);
         userAccountRepository.save(user);
 
-        return new AuthResponse(jwtService.issueAccessToken(user), user.getFullName(), user.getRole());
+        return toAuthResponse(user);
     }
 
+    /**
+     * No special-case message for an INVITED account: it has a random,
+     * unguessable placeholder password hash (see {@code TeamService#invite}),
+     * so the ordinary password check below already fails for it — same
+     * generic message as any other wrong-password attempt. Deliberately not
+     * distinguishing "wrong password" from "still an unclaimed invite" here,
+     * since the latter would let anyone probe which emails have a pending
+     * invite (see freelance-all/new-requirements.md's invite-token follow-up).
+     */
     @Transactional(readOnly = true)
     public AuthResponse login(LoginRequest request) {
         UserAccount user = userAccountRepository.findByEmail(request.email())
@@ -61,6 +75,59 @@ public class AuthService {
             throw ApiException.unauthorized("Invalid email or password");
         }
 
-        return new AuthResponse(jwtService.issueAccessToken(user), user.getFullName(), user.getRole());
+        return toAuthResponse(user);
+    }
+
+    /**
+     * Activates a team member invited by {@code TeamService#invite}: sets
+     * their real password, auto-logs them in. Requires the one-time token
+     * from the invite response, not just the email — the email alone is
+     * visible to every tenant member via {@code GET /api/v1/team}, so it
+     * can't be treated as a secret. Every failure path (unknown email,
+     * already-claimed, wrong token) returns the identical generic message so
+     * none of them can be distinguished from the outside.
+     */
+    @Transactional
+    public AuthResponse claimInvite(ClaimInviteRequest request) {
+        UserAccount user = userAccountRepository.findByEmail(request.email()).orElse(null);
+
+        if (user == null || user.getStatus() != UserStatus.INVITED
+                || !passwordEncoder.matches(request.token(), user.getInviteTokenHash())) {
+            throw ApiException.badRequest("Invalid or already-used invite");
+        }
+
+        user.activate(passwordEncoder.encode(request.password()));
+
+        return toAuthResponse(user);
+    }
+
+    /**
+     * Lets a client re-read its own profile without logging in again — the
+     * only way it learns that the owner changed its section grants, since
+     * those aren't a JWT claim (see {@code AccessService}).
+     */
+    @Transactional(readOnly = true)
+    public CurrentUserResponse me(SecurityUser currentUser) {
+        UserAccount user = userAccountRepository.findById(currentUser.getUserId())
+                .orElseThrow(() -> ApiException.unauthorized("Account no longer exists"));
+        return new CurrentUserResponse(user.getFullName(), user.getRole(),
+                accessService.accessFor(currentUser).levels());
+    }
+
+    private AuthResponse toAuthResponse(UserAccount user) {
+        return new AuthResponse(jwtService.issueAccessToken(user), user.getFullName(), user.getRole(),
+                effectiveAccess(user).levels());
+    }
+
+    /**
+     * An OWNER/FREELANCER has no stored grants — they own the tenant and get
+     * everything. Mirrors {@code AccessService#accessFor}, which is the
+     * enforcing side of the same rule; this one works from the entity because
+     * login happens before there is a {@code SecurityUser} to ask about.
+     */
+    private MemberAccess effectiveAccess(UserAccount user) {
+        return RoleAccessPolicy.forRole(user.getRole()).ownsTenant()
+                ? MemberAccess.uniform(AccessLevel.FULL)
+                : user.getAccess();
     }
 }

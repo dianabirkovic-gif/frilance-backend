@@ -1,11 +1,16 @@
 package com.frilanceos.backend.auth;
 
 import com.frilanceos.backend.auth.dto.AuthResponse;
+import com.frilanceos.backend.auth.dto.ClaimInviteRequest;
+import com.frilanceos.backend.auth.dto.CurrentUserResponse;
 import com.frilanceos.backend.auth.dto.LoginRequest;
 import com.frilanceos.backend.auth.dto.RegisterRequest;
+import com.frilanceos.backend.common.security.SecurityUser;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -29,5 +34,16 @@ public class AuthController {
     @PostMapping("/login")
     public ResponseEntity<AuthResponse> login(@Valid @RequestBody LoginRequest request) {
         return ResponseEntity.ok(authService.login(request));
+    }
+
+    @PostMapping("/claim-invite")
+    public ResponseEntity<AuthResponse> claimInvite(@Valid @RequestBody ClaimInviteRequest request) {
+        return ResponseEntity.ok(authService.claimInvite(request));
+    }
+
+    /** The one endpoint under {@code /auth} that requires a token — see SecurityConfig. */
+    @GetMapping("/me")
+    public ResponseEntity<CurrentUserResponse> me(@AuthenticationPrincipal SecurityUser currentUser) {
+        return ResponseEntity.ok(authService.me(currentUser));
     }
 }

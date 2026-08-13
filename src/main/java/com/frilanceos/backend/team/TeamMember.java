@@ -32,15 +32,28 @@ public class TeamMember extends TenantScopedEntity {
     @Column(name = "client_count", nullable = false)
     private int clientCount;
 
+    /**
+     * Links this workload row to the member's real login identity, for
+     * members added through the Team invite flow (see {@code TeamService}).
+     * Null for the pre-existing demo-seeded rows, which have no account.
+     */
+    @Column(name = "user_id")
+    private UUID userId;
+
     protected TeamMember() {
     }
 
     public TeamMember(UUID ownerId, String name, Role role, int loadPercent, int clientCount) {
+        this(ownerId, name, role, loadPercent, clientCount, null);
+    }
+
+    public TeamMember(UUID ownerId, String name, Role role, int loadPercent, int clientCount, UUID userId) {
         super(ownerId);
         this.name = name;
         this.role = role;
         this.loadPercent = loadPercent;
         this.clientCount = clientCount;
+        this.userId = userId;
     }
 
     public String getName() {
@@ -57,5 +70,9 @@ public class TeamMember extends TenantScopedEntity {
 
     public int getClientCount() {
         return clientCount;
+    }
+
+    public UUID getUserId() {
+        return userId;
     }
 }
