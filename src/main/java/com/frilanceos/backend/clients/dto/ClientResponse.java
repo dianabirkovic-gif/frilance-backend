@@ -9,12 +9,20 @@ public final class ClientResponse {
     private ClientResponse() {
     }
 
+    /** One member staffed on a client, and the team roster the picker offers. */
+    public record AssigneeDto(
+            String id,
+            String name,
+            String initials,
+            String role
+    ) {
+    }
+
     public record ClientListItemDto(
             String id,
             String name,
             String niche,
-            String assigneeName,
-            String assigneeInitials,
+            List<AssigneeDto> assignees,
             String status,
             String nextPostLabel,
             BigDecimal monthlyRevenue,
@@ -26,7 +34,7 @@ public final class ClientResponse {
             String id,
             String name,
             String niche,
-            String assigneeName,
+            List<AssigneeDto> assignees,
             String status,
             BigDecimal monthlyRevenue,
             String cooperationDurationLabel,

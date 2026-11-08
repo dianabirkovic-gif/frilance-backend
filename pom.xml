@@ -21,6 +21,7 @@
     <java.version>21</java.version>
     <jjwt.version>0.12.6</jjwt.version>
     <springdoc.version>2.6.0</springdoc.version>
+    <html-sanitizer.version>20260313.1</html-sanitizer.version>
     <!--
       Both overrides exist because Spring Boot 3.3.4's managed versions predate
       the toolchain this is actually developed on; neither is a preference.
@@ -95,6 +96,17 @@
       <artifactId>jjwt-jackson</artifactId>
       <version>${jjwt.version}</version>
       <scope>runtime</scope>
+    </dependency>
+
+    <!--
+      A post's note is rich text written in the browser's editor and stored as
+      HTML, so it arrives as markup the server must distrust. This is the
+      allowlist sanitizer that runs on every write — see PostNoteSanitizer.
+    -->
+    <dependency>
+      <groupId>com.googlecode.owasp-java-html-sanitizer</groupId>
+      <artifactId>owasp-java-html-sanitizer</artifactId>
+      <version>${html-sanitizer.version}</version>
     </dependency>
 
     <dependency>

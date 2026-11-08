@@ -44,6 +44,8 @@ class ClientServiceTest {
     private EventLogEntryRepository eventLogEntryRepository;
     @Mock
     private AccessService accessService;
+    @Mock
+    private ClientAssigneeRepository clientAssigneeRepository;
 
     private ClientService clientService;
 
@@ -52,8 +54,12 @@ class ClientServiceTest {
 
     @BeforeEach
     void setUp() {
-        clientService = new ClientService(clientRepository, userAccountRepository, postRepository,
-                eventLogEntryRepository, accessService);
+        // The real ClientVisibility over the mocked repository: row scoping is
+        // the behaviour these tests assert, so stubbing it out would leave them
+        // asserting nothing.
+        clientService = new ClientService(clientRepository, clientAssigneeRepository, userAccountRepository,
+                postRepository, eventLogEntryRepository, accessService,
+                new ClientVisibility(clientRepository, clientAssigneeRepository));
         TenantContext.set(tenantId, tenantId);
     }
 
@@ -67,8 +73,8 @@ class ClientServiceTest {
      * persisted (see {@code TenantScopedEntity}); these unit tests never
      * touch a repository, so set it the same way JPA would.
      */
-    private Client sampleClient(UUID assigneeId) {
-        Client client = new Client(tenantId, "MUSE'23", "Beauty", assigneeId, ClientStatus.ACTIVE, "Преміум",
+    private Client sampleClient() {
+        Client client = new Client(tenantId, "MUSE'23", "Beauty", ClientStatus.ACTIVE, "Преміум",
                 LocalDate.now().minusMonths(2), BigDecimal.valueOf(32000), "Наталія Вовк", "Засновниця",
                 "+380501234567", "natalia@example.com", ClientStage.REPORT);
         setEntityId(client, UUID.randomUUID());
@@ -78,7 +84,7 @@ class ClientServiceTest {
     @Test
     void ownerSeesAllClientsForTheTenant() {
         SecurityUser owner = new SecurityUser(UUID.randomUUID(), tenantId, Role.OWNER);
-        when(clientRepository.findByOwnerId(tenantId)).thenReturn(List.of(sampleClient(null)));
+        when(clientRepository.findByOwnerId(tenantId)).thenReturn(List.of(sampleClient()));
         when(postRepository.findFirstByOwnerIdAndClientIdAndScheduledDateGreaterThanEqualOrderByScheduledDateAsc(
                 any(), any(), any())).thenReturn(Optional.empty());
         when(eventLogEntryRepository.findByOwnerIdAndClientIdOrderByOccurredAtDesc(any(), any(), any()))
@@ -88,7 +94,8 @@ class ClientServiceTest {
 
         assertThat(result).hasSize(1);
         verify(clientRepository).findByOwnerId(tenantId);
-        verify(clientRepository, never()).findByOwnerIdAndAssigneeId(any(), any());
+        verify(clientRepository, never()).findByOwnerIdAndIdIn(any(), any());
+        verify(clientAssigneeRepository, never()).findByOwnerIdAndUserId(any(), any());
     }
 
     /**
@@ -99,8 +106,11 @@ class ClientServiceTest {
     @Test
     void smmOnlySeesClientsAssignedToThem() {
         SecurityUser smm = new SecurityUser(smmUserId, tenantId, Role.SMM);
-        when(clientRepository.findByOwnerIdAndAssigneeId(tenantId, smmUserId))
-                .thenReturn(List.of(sampleClient(smmUserId)));
+        Client assigned = sampleClient();
+        when(clientAssigneeRepository.findByOwnerIdAndUserId(tenantId, smmUserId))
+                .thenReturn(List.of(new ClientAssignee(tenantId, assigned.getId(), smmUserId)));
+        when(clientRepository.findByOwnerIdAndIdIn(tenantId, List.of(assigned.getId())))
+                .thenReturn(List.of(assigned));
         when(postRepository.findFirstByOwnerIdAndClientIdAndScheduledDateGreaterThanEqualOrderByScheduledDateAsc(
                 any(), any(), any())).thenReturn(Optional.empty());
         when(eventLogEntryRepository.findByOwnerIdAndClientIdOrderByOccurredAtDesc(any(), any(), any()))
@@ -109,7 +119,7 @@ class ClientServiceTest {
         List<ClientListItemDto> result = clientService.listClients(smm);
 
         assertThat(result).hasSize(1);
-        verify(clientRepository).findByOwnerIdAndAssigneeId(tenantId, smmUserId);
+        verify(clientAssigneeRepository).findByOwnerIdAndUserId(tenantId, smmUserId);
         verify(clientRepository, never()).findByOwnerId(any());
     }
 
@@ -134,7 +144,7 @@ class ClientServiceTest {
     @Test
     void ownerCanDeleteAClient() {
         SecurityUser owner = new SecurityUser(UUID.randomUUID(), tenantId, Role.OWNER);
-        Client client = sampleClient(null);
+        Client client = sampleClient();
         UUID clientId = UUID.randomUUID();
         setEntityId(client, clientId);
         when(clientRepository.findById(clientId)).thenReturn(Optional.of(client));

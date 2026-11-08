@@ -1,8 +1,10 @@
 package com.frilanceos.backend.clients;
 
+import com.frilanceos.backend.clients.dto.ClientResponse.AssigneeDto;
 import com.frilanceos.backend.clients.dto.ClientResponse.ClientDetailDto;
 import com.frilanceos.backend.clients.dto.ClientResponse.ClientListItemDto;
 import com.frilanceos.backend.clients.dto.CreateClientRequest;
+import com.frilanceos.backend.clients.dto.UpdateClientAssigneesRequest;
 import com.frilanceos.backend.clients.dto.UpdateClientRequest;
 import com.frilanceos.backend.clients.dto.UpdateClientStatusRequest;
 import com.frilanceos.backend.common.security.SecurityUser;
@@ -29,6 +31,12 @@ public class ClientController {
 
     public ClientController(ClientService clientService) {
         this.clientService = clientService;
+    }
+
+    /** The team roster the assignee picker offers — see ClientService#listAssignableMembers. */
+    @GetMapping("/assignable-members")
+    public List<AssigneeDto> assignableMembers(@AuthenticationPrincipal SecurityUser currentUser) {
+        return clientService.listAssignableMembers(currentUser);
     }
 
     @GetMapping
@@ -60,6 +68,13 @@ public class ClientController {
                                                                 @PathVariable UUID id,
                                                                 @Valid @RequestBody UpdateClientStatusRequest request) {
         return ResponseEntity.ok(clientService.updateClientStatus(currentUser, id, request));
+    }
+
+    @PutMapping("/{id}/assignees")
+    public ClientDetailDto updateAssignees(@AuthenticationPrincipal SecurityUser currentUser,
+                                            @PathVariable UUID id,
+                                            @Valid @RequestBody UpdateClientAssigneesRequest request) {
+        return clientService.updateClientAssignees(currentUser, id, request);
     }
 
     @DeleteMapping("/{id}")

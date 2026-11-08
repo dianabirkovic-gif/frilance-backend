@@ -6,9 +6,11 @@ import com.frilanceos.backend.auth.RoleAccessPolicy;
 import com.frilanceos.backend.auth.UserAccount;
 import com.frilanceos.backend.auth.UserAccountRepository;
 import com.frilanceos.backend.clients.dto.ClientResponse.ActivityEntryDto;
+import com.frilanceos.backend.clients.dto.ClientResponse.AssigneeDto;
 import com.frilanceos.backend.clients.dto.ClientResponse.ClientDetailDto;
 import com.frilanceos.backend.clients.dto.ClientResponse.ClientListItemDto;
 import com.frilanceos.backend.clients.dto.CreateClientRequest;
+import com.frilanceos.backend.clients.dto.UpdateClientAssigneesRequest;
 import com.frilanceos.backend.clients.dto.UpdateClientRequest;
 import com.frilanceos.backend.clients.dto.UpdateClientStatusRequest;
 import com.frilanceos.backend.common.exception.ApiException;
@@ -21,7 +23,13 @@ import com.frilanceos.backend.ledger.EventLogEntryRepository;
 import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+import java.util.function.Predicate;
+import java.util.stream.Stream;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -38,9 +46,10 @@ import org.springframework.transaction.annotation.Transactional;
  * <p>Two independent access checks apply here and it matters that they stay
  * separate: {@link AccessService} decides whether the member may open the
  * Clients section at all and whether they may write in it (the owner's
- * per-member grant), while {@link RoleAccessPolicy#forRole}'s
- * {@code allClients} decides <em>which</em> clients they see once inside —
- * FR-05's rule that an SMM sees only clients assigned to them.
+ * per-member grant), while {@link ClientVisibility} decides <em>which</em>
+ * clients they see once inside — FR-05's rule that an SMM sees only clients
+ * assigned to them, shared with the content plan so the two screens can't
+ * disagree about it.
  */
 @Service
 public class ClientService {
@@ -55,36 +64,73 @@ public class ClientService {
             DayOfWeek.SUNDAY, "Нд");
 
     private final ClientRepository clientRepository;
+    private final ClientAssigneeRepository clientAssigneeRepository;
     private final UserAccountRepository userAccountRepository;
     private final PostRepository postRepository;
     private final EventLogEntryRepository eventLogEntryRepository;
     private final AccessService accessService;
+    private final ClientVisibility clientVisibility;
 
-    public ClientService(ClientRepository clientRepository, UserAccountRepository userAccountRepository,
+    public ClientService(ClientRepository clientRepository, ClientAssigneeRepository clientAssigneeRepository,
+                          UserAccountRepository userAccountRepository,
                           PostRepository postRepository, EventLogEntryRepository eventLogEntryRepository,
-                          AccessService accessService) {
+                          AccessService accessService, ClientVisibility clientVisibility) {
         this.clientRepository = clientRepository;
+        this.clientAssigneeRepository = clientAssigneeRepository;
         this.userAccountRepository = userAccountRepository;
         this.postRepository = postRepository;
         this.eventLogEntryRepository = eventLogEntryRepository;
         this.accessService = accessService;
+        this.clientVisibility = clientVisibility;
     }
 
     @Transactional(readOnly = true)
     public List<ClientListItemDto> listClients(SecurityUser currentUser) {
         accessService.requireView(currentUser, AppSection.CLIENTS);
-        UUID tenantId = TenantContext.currentTenantId();
         LocalDate today = LocalDate.now();
 
-        return visibleClients(currentUser, tenantId).stream()
+        return clientVisibility.visibleClients(currentUser).stream()
                 .map(client -> toListItem(client, today))
                 .toList();
+    }
+
+    /**
+     * The roster the assignee picker offers: everyone in this tenant, by name
+     * and role only.
+     *
+     * <p>This is the narrow members lookup {@code new-requirements.md} #16
+     * said to build before anything could assign people — {@code GET /team} is
+     * owner-only (#11), so a PM with Clients FULL had no way to populate a
+     * picker. Deliberately narrower than that roster: no email, no access
+     * matrix, no invite state. Guarded on Clients <em>edit</em>, because the
+     * names of members already staffed on a client come embedded in the client
+     * itself; this list is only needed in order to change the staffing.
+     */
+    @Transactional(readOnly = true)
+    public List<AssigneeDto> listAssignableMembers(SecurityUser currentUser) {
+        accessService.requireEdit(currentUser, AppSection.CLIENTS);
+        UUID tenantId = TenantContext.currentTenantId();
+
+        // The tenant owner is a member of their own agency and does run
+        // accounts personally on a small team, so they are in the list too.
+        Stream<UserAccount> owner = userAccountRepository.findById(tenantId).stream();
+        return Stream.concat(owner, userAccountRepository.findByAgencyOwnerId(tenantId).stream())
+                .filter(distinctById())
+                .sorted(Comparator.comparing(UserAccount::getFullName))
+                .map(this::toAssigneeDto)
+                .toList();
+    }
+
+    /** The owner can also appear in {@code findByAgencyOwnerId} for a solo tenant. */
+    private static Predicate<UserAccount> distinctById() {
+        Set<UUID> seen = new HashSet<>();
+        return account -> seen.add(account.getId());
     }
 
     @Transactional(readOnly = true)
     public ClientDetailDto getClient(SecurityUser currentUser, UUID clientId) {
         accessService.requireView(currentUser, AppSection.CLIENTS);
-        Client client = findVisibleOrThrow(currentUser, clientId);
+        Client client = clientVisibility.findVisibleOrThrow(currentUser, clientId);
         return toDetail(client, LocalDate.now());
     }
 
@@ -92,25 +138,28 @@ public class ClientService {
     public ClientDetailDto createClient(SecurityUser currentUser, CreateClientRequest request) {
         accessService.requireEdit(currentUser, AppSection.CLIENTS);
         UUID tenantId = TenantContext.currentTenantId();
-        requireAssigneeInTenant(request.assigneeId(), tenantId);
+        List<UserAccount> assignees = resolveAssigneesInTenant(request.assigneeIds(), tenantId);
         Client client = new Client(
-                tenantId, request.name(), request.niche(), request.assigneeId(), request.status(),
+                tenantId, request.name(), request.niche(), request.status(),
                 request.tariffPlan(), request.cooperationStartDate(), request.serviceCost(),
                 request.contactName(), request.contactRole(), request.contactPhone(), request.contactEmail(),
                 request.stage() != null ? request.stage() : ClientStage.BRIEF);
         clientRepository.save(client);
+        replaceAssignees(client, assignees);
         return toDetail(client, LocalDate.now());
     }
 
     @Transactional
     public ClientDetailDto updateClient(SecurityUser currentUser, UUID clientId, UpdateClientRequest request) {
         accessService.requireEdit(currentUser, AppSection.CLIENTS);
-        Client client = findVisibleOrThrow(currentUser, clientId);
-        requireAssigneeInTenant(request.assigneeId(), TenantContext.currentTenantId());
+        Client client = clientVisibility.findVisibleOrThrow(currentUser, clientId);
+        List<UserAccount> assignees =
+                resolveAssigneesInTenant(request.assigneeIds(), TenantContext.currentTenantId());
         client.update(
-                request.name(), request.niche(), request.assigneeId(), request.status(), request.tariffPlan(),
+                request.name(), request.niche(), request.status(), request.tariffPlan(),
                 request.cooperationStartDate(), request.serviceCost(), request.contactName(),
                 request.contactRole(), request.contactPhone(), request.contactEmail(), request.stage());
+        replaceAssignees(client, assignees);
         return toDetail(client, LocalDate.now());
     }
 
@@ -118,49 +167,44 @@ public class ClientService {
     public ClientDetailDto updateClientStatus(SecurityUser currentUser, UUID clientId,
                                                UpdateClientStatusRequest request) {
         accessService.requireEdit(currentUser, AppSection.CLIENTS);
-        Client client = findVisibleOrThrow(currentUser, clientId);
+        Client client = clientVisibility.findVisibleOrThrow(currentUser, clientId);
         client.updateStatus(request.status());
+        return toDetail(client, LocalDate.now());
+    }
+
+    /**
+     * Restaff a client without touching anything else about it — the members
+     * a client carries change far more often than its tariff or its contact.
+     *
+     * <p>Guarded on the Clients edit grant, like every other write here: the
+     * owner is not the only one who may staff an account (see
+     * {@code new-requirements.md} #22). Note this lets a member remove
+     * themselves from a client they can see, after which they cannot see it;
+     * that is a consequence of staffing being the visibility rule, not an
+     * oversight.
+     */
+    @Transactional
+    public ClientDetailDto updateClientAssignees(SecurityUser currentUser, UUID clientId,
+                                                  UpdateClientAssigneesRequest request) {
+        accessService.requireEdit(currentUser, AppSection.CLIENTS);
+        Client client = clientVisibility.findVisibleOrThrow(currentUser, clientId);
+        replaceAssignees(client, resolveAssigneesInTenant(request.assigneeIds(), client.getOwnerId()));
         return toDetail(client, LocalDate.now());
     }
 
     @Transactional
     public void deleteClient(SecurityUser currentUser, UUID clientId) {
         accessService.requireEdit(currentUser, AppSection.CLIENTS);
-        Client client = findVisibleOrThrow(currentUser, clientId);
+        Client client = clientVisibility.findVisibleOrThrow(currentUser, clientId);
         clientRepository.delete(client);
     }
 
-    private List<Client> visibleClients(SecurityUser currentUser, UUID tenantId) {
-        if (RoleAccessPolicy.forRole(currentUser.getRole()).allClients()) {
-            return clientRepository.findByOwnerId(tenantId);
-        }
-        // FR-05 acceptance: "SMM-спеціаліст бачить у списку лише прикріплених до нього клієнтів."
-        return clientRepository.findByOwnerIdAndAssigneeId(tenantId, currentUser.getUserId());
-    }
-
-    private Client findVisibleOrThrow(SecurityUser currentUser, UUID clientId) {
-        UUID tenantId = TenantContext.currentTenantId();
-        Client client = clientRepository.findById(clientId)
-                .filter(c -> c.getOwnerId().equals(tenantId))
-                .orElseThrow(() -> ApiException.notFound("Client not found"));
-
-        boolean visible = RoleAccessPolicy.forRole(currentUser.getRole()).allClients()
-                || currentUser.getUserId().equals(client.getAssigneeId());
-        if (!visible) {
-            // 404, not 403 — don't reveal that a client outside this role's assignment exists.
-            throw ApiException.notFound("Client not found");
-        }
-        return client;
-    }
-
     private ClientListItemDto toListItem(Client client, LocalDate today) {
-        UserAccount assignee = resolveAssignee(client.getAssigneeId());
         return new ClientListItemDto(
                 client.getId().toString(),
                 client.getName(),
                 client.getNiche(),
-                assignee != null ? assignee.getFullName() : null,
-                assignee != null ? initials(assignee.getFullName()) : null,
+                assigneesOf(client),
                 client.getStatus().name(),
                 nextPostLabel(client, today),
                 client.getServiceCost(),
@@ -168,7 +212,6 @@ public class ClientService {
     }
 
     private ClientDetailDto toDetail(Client client, LocalDate today) {
-        UserAccount assignee = resolveAssignee(client.getAssigneeId());
         List<ActivityEntryDto> activity = eventLogEntryRepository
                 .findByOwnerIdAndClientIdOrderByOccurredAtDesc(client.getOwnerId(), client.getId(), PageRequest.of(0, 10))
                 .stream()
@@ -183,7 +226,7 @@ public class ClientService {
                 client.getId().toString(),
                 client.getName(),
                 client.getNiche(),
-                assignee != null ? assignee.getFullName() : null,
+                assigneesOf(client),
                 client.getStatus().name(),
                 client.getServiceCost(),
                 CooperationDurationFormatter.format(client.getCooperationStartDate(), client.getStatus(), today),
@@ -196,34 +239,63 @@ public class ClientService {
     }
 
     /**
-     * The assignee has to be an account in this tenant, checked on write. Two
-     * things go wrong otherwise: {@code resolveAssignee} reads the row back by
-     * id with no tenant filter, so any id from another agency returns that
-     * person's real name into this tenant's client list; and a client assigned
-     * outside the tenant is invisible to every member scoped by
-     * {@code allClients} (see {@code findVisibleOrThrow}) — a row nobody but
-     * the owner can ever open again.
+     * Every assignee has to be an account in this tenant, checked on write.
+     * Two things go wrong otherwise: the names are read back by id with no
+     * tenant filter, so an id from another agency would surface that person's
+     * real name in this tenant's client list; and — since V13 made the
+     * assignee set the row-scoping rule — an id from outside the tenant is a
+     * staffing slot that grants nobody anything, on a client that members
+     * scoped by {@code allClients} can no longer reach.
      *
-     * <p>A null assignee is legitimate — an unassigned client — so only a
-     * present id is checked.
+     * <p>An empty set is legitimate: an unstaffed client, visible to the owner
+     * and to anyone with {@code allClients}, and to nobody else.
      */
-    private void requireAssigneeInTenant(UUID assigneeId, UUID tenantId) {
-        if (assigneeId == null) {
-            return;
+    private List<UserAccount> resolveAssigneesInTenant(List<UUID> assigneeIds, UUID tenantId) {
+        if (assigneeIds == null || assigneeIds.isEmpty()) {
+            return List.of();
         }
-        boolean inTenant = userAccountRepository.findById(assigneeId)
-                .map(account -> account.tenantId().equals(tenantId))
-                .orElse(false);
-        if (!inTenant) {
-            throw ApiException.badRequest("Assignee is not a member of this team");
-        }
+        // Distinct, because the unique constraint would reject a repeated id
+        // with a 500 rather than the 400 the caller deserves.
+        return assigneeIds.stream().distinct()
+                .map(id -> userAccountRepository.findById(id)
+                        .filter(account -> account.tenantId().equals(tenantId))
+                        .orElseThrow(() -> ApiException.badRequest("Assignee is not a member of this team")))
+                .toList();
     }
 
-    private UserAccount resolveAssignee(UUID assigneeId) {
-        if (assigneeId == null) {
-            return null;
-        }
-        return userAccountRepository.findById(assigneeId).orElse(null);
+    /**
+     * Staffing is written as a whole set — delete every row for the client,
+     * then insert the new one. A client carries a handful of members, so
+     * diffing would be more code than it saves, and the replace is inside the
+     * caller's transaction either way.
+     */
+    private void replaceAssignees(Client client, List<UserAccount> assignees) {
+        clientAssigneeRepository.deleteByOwnerIdAndClientId(client.getOwnerId(), client.getId());
+        // Flush the deletes before the inserts: without it Hibernate may order
+        // an insert before the delete of the row it collides with and trip the
+        // (client_id, user_id) unique constraint on an unchanged assignee.
+        clientAssigneeRepository.flush();
+        clientAssigneeRepository.saveAll(assignees.stream()
+                .map(account -> new ClientAssignee(client.getOwnerId(), client.getId(), account.getId()))
+                .toList());
+    }
+
+    /** The members staffed on a client, named for the UI. */
+    private List<AssigneeDto> assigneesOf(Client client) {
+        return clientAssigneeRepository.findByOwnerIdAndClientId(client.getOwnerId(), client.getId()).stream()
+                .map(link -> userAccountRepository.findById(link.getUserId()).orElse(null))
+                .filter(Objects::nonNull)
+                .sorted(Comparator.comparing(UserAccount::getFullName))
+                .map(this::toAssigneeDto)
+                .toList();
+    }
+
+    private AssigneeDto toAssigneeDto(UserAccount account) {
+        return new AssigneeDto(
+                account.getId().toString(),
+                account.getFullName(),
+                initials(account.getFullName()),
+                account.getRole().name());
     }
 
     private String nextPostLabel(Client client, LocalDate today) {

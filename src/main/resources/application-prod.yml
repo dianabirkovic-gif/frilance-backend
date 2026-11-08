@@ -1,0 +1,10 @@
+# Production / any shared deployment. Every secret-bearing setting comes from
+# the environment with NO default (see application.yml), so a missing
+# DB_URL / DB_USERNAME / DB_PASSWORD / JWT_SECRET / CORS_ALLOWED_ORIGINS stops
+# startup; ProdConfigurationGuard additionally rejects the known placeholders.
+# Demo seed data is never on this profile's Flyway path.
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false

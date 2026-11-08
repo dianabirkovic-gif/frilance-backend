@@ -1,0 +1,21 @@
+-- FR-08 / freelance-all/new-requirements.md #24: a planned publication carries
+-- a note — the brief, the reference links, the "не забути про знижку" that used
+-- to live in a chat somewhere. One note per post, edited in the post form.
+--
+-- TEXT, not VARCHAR(n): the note is long-form by design (the requirement calls
+-- it "a large field"), and Postgres stores both identically, so a length cap in
+-- the schema would buy nothing and cost a migration the first time somebody
+-- writes a long brief. The API caps it instead (CreatePostRequest), where the
+-- limit can move without touching the table.
+--
+-- It holds HTML, because the field is a rich-text editor (bold, italic,
+-- underline, bullet and numbered lists) and emoji are ordinary characters in
+-- it. HTML in a column is only safe because it never goes in unsanitized:
+-- PostNoteSanitizer runs an allowlist over every write. Nothing else in this
+-- schema stores markup — do not take this column as a precedent without
+-- reading that class first.
+--
+-- Nullable, with no backfill: a post without a note has no note. Empty markup
+-- ("<p></p>", what an emptied editor emits) is normalized to NULL on write, so
+-- "has a note" is a single null check rather than a string comparison.
+ALTER TABLE post ADD COLUMN note TEXT;

@@ -1,3 +1,28 @@
+# Local development only. Supplies the defaults the base config refuses to
+# have (DB, JWT secret, CORS), adds the demo-data Flyway location, and turns
+# on verbose logging. Never activate this profile on a shared/real server.
+spring:
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/frilanceos}
+    username: ${DB_USERNAME:frilanceos}
+    password: ${DB_PASSWORD:frilanceos}
+  flyway:
+    # Same version numbers as the files they were moved from (V2, V4, V16),
+    # so a DB that already applied them validates unchanged.
+    locations: classpath:db/migration,classpath:db/dev-seed
+  jpa:
+    properties:
+      hibernate:
+        format_sql: true
+
+app:
+  jwt:
+    # Decodes to "change-me-to-a-real-base64-secret-before-any-real-use";
+    # local use only.
+    secret: ${JWT_SECRET:Y2hhbmdlLW1lLXRvLWEtcmVhbC1iYXNlNjQtc2VjcmV0LWJlZm9yZS1hbnktcmVhbC11c2U=}
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173}
+
 logging:
   level:
     com.frilanceos: DEBUG

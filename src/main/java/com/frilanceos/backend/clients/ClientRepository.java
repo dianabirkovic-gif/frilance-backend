@@ -1,16 +1,23 @@
 package com.frilanceos.backend.clients;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
 
+/**
+ * Every finder filters by {@code ownerId} — the tenant rule in this repo's
+ * CLAUDE.md. That is necessary but not sufficient for the clients module:
+ * *which* clients of the tenant a given member may see is
+ * {@link ClientVisibility}'s answer, not a repository's. Callers outside this
+ * package should go through that class rather than reach for a finder here —
+ * the dashboard's "Потребують уваги" panel read a status finder directly and
+ * showed an SMM the names and latest activity of accounts they could not open.
+ */
 public interface ClientRepository extends JpaRepository<Client, UUID> {
 
     List<Client> findByOwnerId(UUID ownerId);
 
-    /** SMM/Targetolog's restricted view — see {@code RoleAccessPolicy.allClients}. */
-    List<Client> findByOwnerIdAndAssigneeId(UUID ownerId, UUID assigneeId);
-
-    /** Backs the dashboard's "Потребують уваги" panel — see DashboardService.buildAttentionItems. */
-    List<Client> findByOwnerIdAndStatusOrderByNameAsc(UUID ownerId, ClientStatus status);
+    /** The tenant's clients narrowed to a set of ids — see ClientVisibility. */
+    List<Client> findByOwnerIdAndIdIn(UUID ownerId, Collection<UUID> ids);
 }

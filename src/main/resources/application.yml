@@ -2,20 +2,25 @@ spring:
   application:
     name: frilance-os-backend
   datasource:
-    url: ${DB_URL:jdbc:postgresql://localhost:5432/frilanceos}
-    username: ${DB_USERNAME:frilanceos}
-    password: ${DB_PASSWORD:frilanceos}
+    # No defaults here on purpose: outside the `dev` profile (which supplies
+    # local-only defaults in application-dev.yml) the app must be told where
+    # its database is, or it refuses to start. Tests get theirs from
+    # Testcontainers + src/test/resources/config/application.yml.
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
   jpa:
     hibernate:
       ddl-auto: validate
     open-in-view: false
     properties:
       hibernate:
-        format_sql: true
         jdbc:
           time_zone: UTC
   flyway:
     enabled: true
+    # Schema only. Demo seed data lives in db/dev-seed and is added to the
+    # locations by the `dev` profile alone — see application-dev.yml.
     locations: classpath:db/migration
 
 server:
@@ -23,15 +28,15 @@ server:
 
 app:
   jwt:
-    # JwtService base64-decodes this, so the fallback has to *be* base64 or the
-    # application context cannot start at all without JWT_SECRET set — which is
-    # exactly what every integration test hits. This decodes to the plain-text
-    # "change-me-to-a-real-base64-secret-before-any-real-use"; it is a local/CI
-    # default only and must be overridden anywhere real.
-    secret: ${JWT_SECRET:Y2hhbmdlLW1lLXRvLWEtcmVhbC1iYXNlNjQtc2VjcmV0LWJlZm9yZS1hbnktcmVhbC11c2U=}
+    # Base64-encoded HS256 key (>= 32 bytes), e.g. `openssl rand -base64 48`.
+    # No default: a missing JWT_SECRET must stop the app, never fall back to a
+    # publicly known signing key.
+    secret: ${JWT_SECRET}
     access-token-ttl-minutes: ${JWT_ACCESS_TOKEN_TTL_MINUTES:1440}
   cors:
-    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173}
+    # Comma-separated exact origins of the frontend. No default for the same
+    # reason as the secret.
+    allowed-origins: ${CORS_ALLOWED_ORIGINS}
 
 springdoc:
   swagger-ui:

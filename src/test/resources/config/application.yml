@@ -1,0 +1,13 @@
+# Test-only values for the settings the base config deliberately has no default
+# for. Datasource comes from each test's Testcontainers @DynamicPropertySource.
+# Decodes to a throwaway "change-me…" string; never used outside the test JVM.
+app:
+  jwt:
+    secret: Y2hhbmdlLW1lLXRvLWEtcmVhbC1iYXNlNjQtc2VjcmV0LWJlZm9yZS1hbnktcmVhbC11c2U=
+  cors:
+    allowed-origins: http://localhost:5173
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5432/unused
+    username: unused
+    password: unused

@@ -1,6 +1,7 @@
 package com.frilanceos.backend.contentplan;
 
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -10,6 +11,15 @@ public interface PostRepository extends JpaRepository<Post, UUID> {
 
     List<Post> findByOwnerIdAndScheduledDateBetweenOrderByScheduledDateAsc(
             UUID ownerId, LocalDate from, LocalDate to);
+
+    /**
+     * The content-plan screen's month, and the dashboard's week. {@code clientIds}
+     * is the set of clients this member may see (FR-08: "SMM бачить у
+     * контент-плані лише публікації прикріплених до нього клієнтів") — never
+     * every client of the tenant unless the caller established that first.
+     */
+    List<Post> findByOwnerIdAndClientIdInAndScheduledDateBetweenOrderByScheduledDateAscTitleAsc(
+            UUID ownerId, Collection<UUID> clientIds, LocalDate from, LocalDate to);
 
     /** The client card's "next scheduled post" — nearest upcoming post for one client. */
     Optional<Post> findFirstByOwnerIdAndClientIdAndScheduledDateGreaterThanEqualOrderByScheduledDateAsc(

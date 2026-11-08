@@ -7,6 +7,7 @@ import com.frilanceos.backend.auth.RoleAccessPolicy;
 import com.frilanceos.backend.clients.Client;
 import com.frilanceos.backend.clients.ClientRepository;
 import com.frilanceos.backend.clients.ClientStatus;
+import com.frilanceos.backend.clients.ClientVisibility;
 import com.frilanceos.backend.clients.RelativeTimeFormatter;
 import com.frilanceos.backend.common.security.SecurityUser;
 import com.frilanceos.backend.common.tenant.TenantContext;
@@ -38,11 +39,14 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.format.TextStyle;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -71,6 +75,7 @@ public class DashboardService {
     private final TeamMemberRepository teamMemberRepository;
     private final EventLogEntryRepository eventLogEntryRepository;
     private final AccessService accessService;
+    private final ClientVisibility clientVisibility;
 
     public DashboardService(ClientRepository clientRepository,
                              PostRepository postRepository,
@@ -78,7 +83,8 @@ public class DashboardService {
                              MonthlyGoalRepository monthlyGoalRepository,
                              TeamMemberRepository teamMemberRepository,
                              EventLogEntryRepository eventLogEntryRepository,
-                             AccessService accessService) {
+                             AccessService accessService,
+                             ClientVisibility clientVisibility) {
         this.clientRepository = clientRepository;
         this.postRepository = postRepository;
         this.financeEntryRepository = financeEntryRepository;
@@ -86,6 +92,7 @@ public class DashboardService {
         this.teamMemberRepository = teamMemberRepository;
         this.eventLogEntryRepository = eventLogEntryRepository;
         this.accessService = accessService;
+        this.clientVisibility = clientVisibility;
     }
 
     /**
@@ -116,8 +123,8 @@ public class DashboardService {
                 formatDateLabel(today),
                 greeting(currentUser),
                 canViewFinance ? buildRevenue(tenantId, today) : null,
-                access.canView(AppSection.CLIENTS) ? buildAttentionItems(tenantId) : List.of(),
-                access.canView(AppSection.CONTENT) ? buildContentPlanWeek(tenantId, today) : List.of(),
+                access.canView(AppSection.CLIENTS) ? buildAttentionItems(currentUser) : List.of(),
+                access.canView(AppSection.CONTENT) ? buildContentPlanWeek(currentUser, tenantId, today) : List.of(),
                 buildFinanceSummary(tenantId, today, canViewFinance),
                 canViewTeam ? buildTeamWorkload(tenantId) : List.of(),
                 buildEventLedger(tenantId, canViewFinance));
@@ -191,8 +198,15 @@ public class DashboardService {
      * gradation would need the richer per-client signal (unpaid invoice,
      * silent lead, etc.) the same CLAUDE.md note describes as future work.
      */
-    private List<AttentionItemDto> buildAttentionItems(UUID tenantId) {
-        return clientRepository.findByOwnerIdAndStatusOrderByNameAsc(tenantId, ClientStatus.ATTENTION).stream()
+    private List<AttentionItemDto> buildAttentionItems(SecurityUser currentUser) {
+        // Row-scoped like the content-plan strip below it (FR-05, requirement
+        // #19): the Clients grant decides whether this panel appears, this
+        // decides whose clients fill it. Reading the tenant's ATTENTION
+        // clients directly would hand an SMM the names and latest activity of
+        // accounts they cannot even open.
+        return clientVisibility.visibleClients(currentUser).stream()
+                .filter(client -> client.getStatus() == ClientStatus.ATTENTION)
+                .sorted(Comparator.comparing(Client::getName))
                 .limit(4)
                 .map(client -> {
                     Optional<EventLogEntry> latestEvent = latestEvent(client);
@@ -214,12 +228,26 @@ public class DashboardService {
                 .findFirst();
     }
 
-    private List<ContentPlanDayDto> buildContentPlanWeek(UUID tenantId, LocalDate today) {
+    /**
+     * FR-08's "SMM бачить у контент-плані лише публікації прикріплених до
+     * нього клієнтів" applies to this strip too — it is the same plan, five
+     * days of it. The Content grant decides whether the panel appears at all
+     * (see {@code getOverview}); this decides whose posts fill it.
+     */
+    private List<ContentPlanDayDto> buildContentPlanWeek(SecurityUser currentUser, UUID tenantId, LocalDate today) {
         LocalDate monday = today.with(DayOfWeek.MONDAY);
         LocalDate friday = monday.plusDays(4);
 
+        Set<UUID> visibleClientIds = clientVisibility.visibleClients(currentUser).stream()
+                .map(Client::getId)
+                .collect(Collectors.toSet());
+        if (visibleClientIds.isEmpty()) {
+            return List.of();
+        }
+
         return postRepository
-                .findByOwnerIdAndScheduledDateBetweenOrderByScheduledDateAsc(tenantId, monday, friday)
+                .findByOwnerIdAndClientIdInAndScheduledDateBetweenOrderByScheduledDateAscTitleAsc(
+                        tenantId, visibleClientIds, monday, friday)
                 .stream()
                 .map(post -> new ContentPlanDayDto(
                         WEEKDAY_LABELS.getOrDefault(post.getScheduledDate().getDayOfWeek(), ""),

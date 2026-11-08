@@ -21,8 +21,6 @@ public class Client extends TenantScopedEntity {
     @Column
     private String niche;
 
-    @Column(name = "assignee_id")
-    private UUID assigneeId;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
@@ -56,14 +54,13 @@ public class Client extends TenantScopedEntity {
     protected Client() {
     }
 
-    public Client(UUID ownerId, String name, String niche, UUID assigneeId, ClientStatus status,
+    public Client(UUID ownerId, String name, String niche, ClientStatus status,
                   String tariffPlan, LocalDate cooperationStartDate, BigDecimal serviceCost,
                   String contactName, String contactRole, String contactPhone, String contactEmail,
                   ClientStage stage) {
         super(ownerId);
         this.name = name;
         this.niche = niche;
-        this.assigneeId = assigneeId;
         this.status = status;
         this.tariffPlan = tariffPlan;
         this.cooperationStartDate = cooperationStartDate;
@@ -83,9 +80,6 @@ public class Client extends TenantScopedEntity {
         return niche;
     }
 
-    public UUID getAssigneeId() {
-        return assigneeId;
-    }
 
     public ClientStatus getStatus() {
         return status;
@@ -123,12 +117,11 @@ public class Client extends TenantScopedEntity {
         return stage;
     }
 
-    public void update(String name, String niche, UUID assigneeId, ClientStatus status, String tariffPlan,
+    public void update(String name, String niche, ClientStatus status, String tariffPlan,
                         LocalDate cooperationStartDate, BigDecimal serviceCost, String contactName,
                         String contactRole, String contactPhone, String contactEmail, ClientStage stage) {
         this.name = name;
         this.niche = niche;
-        this.assigneeId = assigneeId;
         this.status = status;
         this.tariffPlan = tariffPlan;
         this.cooperationStartDate = cooperationStartDate;

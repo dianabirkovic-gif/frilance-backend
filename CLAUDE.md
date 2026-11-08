@@ -18,12 +18,80 @@ alongside implementing it.
 
 ## Current state
 
-Implemented: FR-01 (freelancer register/login) and the Overview dashboard
-screen end-to-end. Every other SRS module has a package with a
-`package-info.java` describing which FRs it owns and that it's unbuilt —
-see `src/main/java/com/frilanceos/backend/{tasks,notifications,targets,
-smmstats,ai,analytics,reports,onboarding}`. Do not invent functionality for
-those beyond what's in the SRS; check the doc first.
+Implemented: FR-01 (freelancer register/login), the Overview dashboard
+screen, FR-05 (clients), FR-02/FR-03's team + per-member access, FR-08
+(content plan) and FR-09 (finance) end-to-end. Every other SRS module has a
+package with a `package-info.java` describing which FRs it owns and that it's
+unbuilt — see `src/main/java/com/frilanceos/backend/{tasks,notifications,
+targets,smmstats,ai,analytics,reports,onboarding}`. Do not invent
+functionality for those beyond what's in the SRS; check the doc first.
+
+A client is staffed by a **set** of members (`client_assignee`, V13) — not
+the single `assignee_id` it replaced. That table is what `ClientVisibility`
+reads for FR-05/FR-08 row scoping, so staffing grants access; see
+`../freelance-all/new-requirements.md` #22 before changing how it is written.
+`GET /clients/assignable-members` is the narrow tenant roster that lets a
+non-owner populate the picker.
+
+A post records its author (the member who created it, stamped from the
+authenticated principal, never rewritten on edit) — see
+`../freelance-all/new-requirements.md` #21 for why that is the creator and not
+a picker.
+
+A post also carries a **note**: free-form rich text, stored as HTML in the only
+markup column in this schema. That is safe for exactly one reason —
+`PostNoteSanitizer` runs an allowlist (the editor's elements, no attributes at
+all) over every write, and both `createPost` and `updatePost` go through it.
+Never persist client-sent markup without it, and treat widening that allowlist
+as a security change; see `../freelance-all/new-requirements.md` #24a, and note
+that it is the frontend's TipTap configuration's counterpart — the two move
+together or the round trip loses formatting.
+
+A client whose status is `ARCHIVED` («Завершено» on the client card) takes no
+**new** posts: `ContentPlanService.createPost` rejects it for every caller,
+owner included. That is a domain rule about the client, not a permission — it
+runs after `AccessService`, and it is not in the access matrix.
+
+Every other write stays open, and that is wider than it sounds: `updatePost`
+does **not** re-check the rule, so an existing post can be *moved onto* an
+archived client — reachable in two clicks, since the edit drawer still lists
+archived clients in its picker. That is the "create only" scope the user chose
+deliberately (the alternative, blocking relocation too, was offered and
+declined), so it is a decision to revisit rather than a bug to patch. Read
+`../freelance-all/new-requirements.md` #23 before changing it either way.
+
+The `finance` module is the register behind the Фінанси screen. Three things
+about it differ from every module before it, and all three were decisions —
+see `../freelance-all/new-requirements.md` #26 before changing any of them.
+
+- **It has one access check, not two.** `AccessService` decides whether the
+  member may open or write in Finance, and that is the whole answer: the
+  register is agency-wide, not row-scoped by client staffing the way FR-05 and
+  FR-08 are. `ClientVisibility` still guards which client an operation may be
+  *filed against*, but it does not narrow what the register returns. Most of
+  what an owner reads here (tax, payouts, general expenses) belongs to no
+  client at all, so row-scoping would have needed a rule nobody has.
+- **`PaymentStatus` stores two states and the UI shows three.** «Прострочено»
+  is `PENDING` past its `due_date`, computed in `FinanceEntry.isOverdue` and
+  sent as a separate `overdue` flag. Do not add an `OVERDUE` constant: it would
+  be wrong between the deadline passing and whatever job flipped it, and this
+  app runs no jobs. See #26a.
+- **Totals count settled rows only, and the register carries overdue rows
+  across months.** An invoice that has been sent is not income until it is
+  paid (#26b), and an unpaid operation past its deadline appears in every
+  month's register until it is settled (#26c) — de-duplicated against that
+  month's own rows, or it double-counts.
+
+A tax reserve is not an expense and is not subtracted from profit; it is money
+set aside out of profit, which is why it has its own stat card. Витрати is
+`EXPENSE + PAYOUT`.
+
+Two things the content plan established that the next module should follow:
+a section's own screen serves the lookups it needs (the plan returns its
+client picker, rather than sending the frontend to `/clients`, which a
+member with Content-but-not-Clients access would be 403'd from), and
+row-level visibility lives in one place — `ClientVisibility` in the clients
+module, called by clients, contentplan and dashboard alike.
 
 ## Architecture: modular monolith, package-by-feature
 
@@ -158,8 +226,19 @@ Controller → Service → Repository. Concretely:
   fine; once it's shared, add a new migration instead.
 - Every tenant-scoped table gets an index on `owner_id` (see `V1__init_schema.sql`)
   — every read path filters by it, so it must never be a sequential scan.
-- Seed/demo data lives in its own migration (`V2__seed_dashboard_demo_data.sql`),
-  separate from schema, so it's obvious what's structural vs. sample content.
+- Seed/demo data (V2, V4, V16) lives in `src/main/resources/db/dev-seed`, **not**
+  in `db/migration`, and only the `dev` profile adds that folder to
+  `spring.flyway.locations`. Never put anything a production database needs in
+  there, and never put demo accounts/data in `db/migration`. Version numbers are
+  global across both folders, so new schema migrations take the next free number
+  (V17+) and must still work on a DB with no seed rows (non-dev) *and* on one
+  with them (dev).
+- **A migration that updates rows an earlier one seeded must not key on their
+  dates.** The seeds date rows relative to `CURRENT_DATE` *at their own run
+  time*, so on any database older than a day a later migration computing the
+  same expression matches nothing — and matches everything on a fresh one, so
+  CI and Testcontainers never catch it. Key on a value that doesn't move; V16
+  uses `(type, amount)`. See `../freelance-all/new-requirements.md` #26f.
 
 ## API conventions
 
@@ -228,6 +307,15 @@ Controller → Service → Repository. Concretely:
 - `team_member.loadPercent`/`clientCount` are stored values, not derived
   from `Client.assigneeId` counts. Once the Clients module is fully built,
   this should become a computed aggregate.
+- `monthly_goal` is seeded-only. Nothing sets a revenue or tax-reserve goal;
+  the finance module reads it and the dashboard reads it, and a month with no
+  row simply shows no goal (which the UI says, rather than drawing an empty
+  progress bar). An endpoint for it was deliberately out of scope for FR-09's
+  first pass — see `../freelance-all/new-requirements.md` #26.
+- Multi-currency is still unbuilt: every `finance_entry.currency` is written
+  `UAH` by `FinanceService.DEFAULT_CURRENCY` and nothing converts. The column
+  exists so history says what a row was recorded in once a tenant currency
+  arrives.
 - No refresh-token rotation (see Security section).
 - Only FR-01 login is implemented; FR-02 (agency roles) is not.
 - No Row-Level Security at the Postgres level — isolation is enforced in
