@@ -28,6 +28,7 @@ import com.frilanceos.backend.finance.MonthlyGoal;
 import com.frilanceos.backend.finance.MonthlyGoalRepository;
 import com.frilanceos.backend.ledger.EventLogEntry;
 import com.frilanceos.backend.ledger.EventLogEntryRepository;
+import com.frilanceos.backend.ledger.EventTag;
 import com.frilanceos.backend.team.TeamMemberRepository;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -113,21 +114,26 @@ public class DashboardService {
         LocalDate today = LocalDate.now();
 
         MemberAccess access = accessService.accessFor(currentUser);
-        boolean canViewFinance = access.canView(AppSection.FINANCE);
-        // The roster is owner-only, so the workload panel — the same names, plus
-        // how loaded each one is — has to be too, or it just reprints what
-        // GET /api/v1/team refuses to hand over.
-        boolean canViewTeam = RoleAccessPolicy.forRole(currentUser.getRole()).canManageTeam();
+        RoleAccessPolicy.Access roleAccess = RoleAccessPolicy.forRole(currentUser.getRole());
+        // The agency's own money — revenue, the finance strip, the amounts on the
+        // ledger — belongs to whoever owns the agency. A team member does not get
+        // it from the Finance grant here: that grant opens the register on its own
+        // screen, while the Overview shows a member only their own pay (below).
+        boolean canViewAgencyFinance = roleAccess.ownsTenant();
+        // Owner and project manager balance the team; nobody else sees the load.
+        boolean canViewTeam = roleAccess.canViewTeamWorkload();
 
         return new DashboardOverviewResponse(
                 formatDateLabel(today),
                 greeting(currentUser),
-                canViewFinance ? buildRevenue(tenantId, today) : null,
+                canViewAgencyFinance ? buildRevenue(tenantId, today) : null,
                 access.canView(AppSection.CLIENTS) ? buildAttentionItems(currentUser) : List.of(),
                 access.canView(AppSection.CONTENT) ? buildContentPlanWeek(currentUser, tenantId, today) : List.of(),
-                buildFinanceSummary(tenantId, today, canViewFinance),
+                canViewAgencyFinance
+                        ? buildFinanceSummary(tenantId, today)
+                        : buildPersonalPaySummary(currentUser, tenantId, today),
                 canViewTeam ? buildTeamWorkload(tenantId) : List.of(),
-                buildEventLedger(tenantId, canViewFinance));
+                buildEventLedger(tenantId, canViewAgencyFinance));
     }
 
     private String formatDateLabel(LocalDate date) {
@@ -257,14 +263,35 @@ public class DashboardService {
                 .toList();
     }
 
-    private FinanceSummary buildFinanceSummary(UUID tenantId, LocalDate today, boolean canViewFinance) {
-        if (!canViewFinance) {
-            // FR-09: a member without the Finance grant sees no agency-wide picture at
-            // all. Empty rows rather than a 403 — see getOverview. The frontend renders
-            // this as FinanceStrip's "no access" state.
-            return new FinanceSummary(List.of());
+    /**
+     * What a team member sees in the finance strip instead of the agency's
+     * picture: their own payouts this month, and nothing else. Same recipient
+     * rule as {@code GET /finance/my-salary} — the member is the authenticated
+     * principal. No payouts this month is an empty list, not two ₴0 rows: the
+     * frontend says "nothing paid yet" for that.
+     */
+    private FinanceSummary buildPersonalPaySummary(SecurityUser currentUser, UUID tenantId, LocalDate today) {
+        YearMonth month = YearMonth.from(today);
+        List<FinanceEntry> payouts = financeEntryRepository
+                .findByOwnerIdAndRecipientUserIdAndTypeAndEntryDateBetween(
+                        tenantId, currentUser.getUserId(), FinanceEntryType.PAYOUT,
+                        month.atDay(1), month.atEndOfMonth());
+        if (payouts.isEmpty()) {
+            return new FinanceSummary("PERSONAL", List.of());
         }
 
+        BigDecimal paid = payouts.stream().filter(FinanceEntry::isSettled)
+                .map(FinanceEntry::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal pending = payouts.stream().filter(entry -> !entry.isSettled())
+                .map(FinanceEntry::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal total = paid.add(pending);
+
+        return new FinanceSummary("PERSONAL", List.of(
+                new FinanceRowDto("Виплачено", paid, percentOf(paid, total), "brand"),
+                new FinanceRowDto("Очікує виплати", pending, percentOf(pending, total), "gold")));
+    }
+
+    private FinanceSummary buildFinanceSummary(UUID tenantId, LocalDate today) {
         YearMonth month = YearMonth.from(today);
         List<FinanceEntry> entries = financeEntryRepository
                 .findByOwnerIdAndEntryDateBetween(tenantId, month.atDay(1), month.atEndOfMonth());
@@ -283,7 +310,7 @@ public class DashboardService {
                 new FinanceRowDto("Витрати команди", teamExpenses, percentOf(teamExpenses, income), "info"),
                 new FinanceRowDto("Резерв на податки", taxReserve, percentOf(taxReserve, taxReserveGoal), "gold"));
 
-        return new FinanceSummary(rows);
+        return new FinanceSummary("AGENCY", rows);
     }
 
     private BigDecimal sumByType(List<FinanceEntry> entries, FinanceEntryType type) {
@@ -319,12 +346,16 @@ public class DashboardService {
      * an entry that was never monetary looks like. The description stays,
      * because "who did what" is what the feed is for.
      */
-    private List<LedgerEntryDto> buildEventLedger(UUID tenantId, boolean canViewFinance) {
+    private List<LedgerEntryDto> buildEventLedger(UUID tenantId, boolean canViewAgencyFinance) {
         return eventLogEntryRepository
                 .findByOwnerIdOrderByOccurredAtDesc(tenantId, PageRequest.of(0, 10))
                 .stream()
+                // A MONEY entry's description is itself the finding ("Оплатила рахунок
+                // MUSE'23"), so withholding only its amount would still tell a member
+                // which invoices were paid. They get the feed without those lines.
+                .filter(entry -> canViewAgencyFinance || entry.getTag() != EventTag.MONEY)
                 .map(entry -> {
-                    BigDecimal amount = canViewFinance ? entry.getAmount() : null;
+                    BigDecimal amount = canViewAgencyFinance ? entry.getAmount() : null;
                     return new LedgerEntryDto(
                             entry.getOccurredAt().atZone(ZoneOffset.UTC).toLocalTime()
                                     .format(DateTimeFormatter.ofPattern("HH:mm")),

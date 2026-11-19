@@ -6,13 +6,23 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
+import java.time.Instant;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.UUID;
+import org.hibernate.annotations.SQLRestriction;
 
-/** FR-05: client/project cards. */
+/**
+ * FR-05: client/project cards.
+ *
+ * <p>{@link SQLRestriction} is what makes the trash safe: a client in the trash is invisible to
+ * <em>every</em> query on this entity — lists, lookups by id, the visibility rules, the dashboard
+ * — without each of them having to remember a {@code deletedAt} condition. The trash itself reads
+ * the same rows through {@link TrashedClient}, which has no such filter.
+ */
 @Entity
 @Table(name = "client")
+@SQLRestriction("deleted_at IS NULL")
 public class Client extends TenantScopedEntity {
 
     @Column(nullable = false)
@@ -50,6 +60,16 @@ public class Client extends TenantScopedEntity {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private ClientStage stage;
+
+    /** When this client was moved to the trash; null for every client the app can see. */
+    @Column(name = "deleted_at")
+    private Instant deletedAt;
+
+    @Column(name = "deleted_by_id")
+    private UUID deletedById;
+
+    @Column(name = "deleted_by_name")
+    private String deletedByName;
 
     protected Client() {
     }
@@ -135,5 +155,12 @@ public class Client extends TenantScopedEntity {
 
     public void updateStatus(ClientStatus status) {
         this.status = status;
+    }
+
+    /** Moves the client to the trash. It disappears from every read at once; nothing else is touched. */
+    public void moveToTrash(Instant at, UUID byUserId, String byName) {
+        this.deletedAt = at;
+        this.deletedById = byUserId;
+        this.deletedByName = byName;
     }
 }

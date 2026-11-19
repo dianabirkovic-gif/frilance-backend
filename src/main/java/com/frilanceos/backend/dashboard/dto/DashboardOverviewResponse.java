@@ -17,14 +17,14 @@ import java.util.List;
 public record DashboardOverviewResponse(
         String dateLabel,
         String greeting,
-        /** Null without the Finance grant. */
+        /** Null for everyone but the agency owner — it is the agency's income. */
         Revenue revenue,
         /** Empty without the Clients grant. */
         List<AttentionItemDto> attentionItems,
         /** Empty without the Content grant. */
         List<ContentPlanDayDto> contentPlanWeek,
         FinanceSummary financeSummary,
-        /** Empty for non-owners — the roster is owner-only. */
+        /** Empty unless the caller is the owner or a project manager. */
         List<TeamMemberDto> teamWorkload,
         List<LedgerEntryDto> eventLedger
 ) {
@@ -57,8 +57,14 @@ public record DashboardOverviewResponse(
     ) {
     }
 
-    /** Empty {@code rows} when the member has no Finance grant (RBAC, FR-03/FR-09). */
+    /**
+     * {@code scope} says whose money the rows are: {@code AGENCY} for the
+     * owner's picture of the business, {@code PERSONAL} for a team member's own
+     * pay. A member never receives {@code AGENCY}. Empty {@code rows} with
+     * {@code PERSONAL} means no payouts this month.
+     */
     public record FinanceSummary(
+            String scope,
             List<FinanceRowDto> rows
     ) {
     }

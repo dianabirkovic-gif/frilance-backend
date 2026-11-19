@@ -29,4 +29,12 @@ public interface FinanceEntryRepository extends JpaRepository<FinanceEntry, UUID
      */
     List<FinanceEntry> findByOwnerIdAndPaymentStatusAndDueDateBefore(UUID ownerId, PaymentStatus paymentStatus,
                                                                       LocalDate date);
+
+    /**
+     * One member's own payouts for a window — the whole of «Моя зп». Filters on
+     * the recipient *and* the tenant: the recipient id alone would be enough
+     * today, but every finder in this repo carries {@code ownerId}.
+     */
+    List<FinanceEntry> findByOwnerIdAndRecipientUserIdAndTypeAndEntryDateBetween(
+            UUID ownerId, UUID recipientUserId, FinanceEntryType type, LocalDate from, LocalDate to);
 }

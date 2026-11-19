@@ -9,11 +9,13 @@ RUN mvn -B -q -DskipTests package
 
 FROM eclipse-temurin:21-jre
 WORKDIR /app
-RUN useradd -r -u 1001 app
+RUN useradd -r -u 1001 app \
+    && mkdir -p /data/uploads && chown app /data/uploads
 COPY --from=build /app/target/*.jar app.jar
 USER app
 EXPOSE 8080
 ENV SPRING_PROFILES_ACTIVE=prod \
+    STORAGE_DIR=/data/uploads \
     JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=70"
 # The JRE image has no curl/wget, so the health check lives in docker-compose
 # (via a /dev/tcp probe) rather than here.

@@ -75,6 +75,15 @@ public class FinanceEntry extends TenantScopedEntity {
     @Column(name = "invoice_number")
     private String invoiceNumber;
 
+    /**
+     * The team member's account a PAYOUT is paid to, when it is paid to one.
+     * It is what «Моя зп» matches on, so a member sees their own pay and
+     * nobody else's. Null for every non-payout and for a payout to someone
+     * without a login (counterparty stays free text then).
+     */
+    @Column(name = "recipient_user_id")
+    private UUID recipientUserId;
+
     protected FinanceEntry() {
     }
 
@@ -82,6 +91,14 @@ public class FinanceEntry extends TenantScopedEntity {
                          LocalDate entryDate, String title, String description, UUID clientId, String clientName,
                          String counterparty, PaymentStatus paymentStatus, PaymentMethod paymentMethod,
                          LocalDate dueDate, String invoiceNumber) {
+        this(ownerId, type, amount, currency, entryDate, title, description, clientId, clientName, counterparty,
+                paymentStatus, paymentMethod, dueDate, invoiceNumber, null);
+    }
+
+    public FinanceEntry(UUID ownerId, FinanceEntryType type, BigDecimal amount, String currency,
+                         LocalDate entryDate, String title, String description, UUID clientId, String clientName,
+                         String counterparty, PaymentStatus paymentStatus, PaymentMethod paymentMethod,
+                         LocalDate dueDate, String invoiceNumber, UUID recipientUserId) {
         super(ownerId);
         this.type = type;
         this.amount = amount;
@@ -96,6 +113,7 @@ public class FinanceEntry extends TenantScopedEntity {
         this.paymentMethod = paymentMethod;
         this.dueDate = dueDate;
         this.invoiceNumber = invoiceNumber;
+        this.recipientUserId = recipientUserId;
     }
 
     public FinanceEntryType getType() {
@@ -150,6 +168,10 @@ public class FinanceEntry extends TenantScopedEntity {
         return invoiceNumber;
     }
 
+    public UUID getRecipientUserId() {
+        return recipientUserId;
+    }
+
     /**
      * Money that actually moved. The stat cards and the cash-flow chart count
      * only these: an invoice that has been sent is not income until it is
@@ -172,7 +194,7 @@ public class FinanceEntry extends TenantScopedEntity {
     public void update(FinanceEntryType type, BigDecimal amount, LocalDate entryDate, String title,
                         String description, UUID clientId, String clientName, String counterparty,
                         PaymentStatus paymentStatus, PaymentMethod paymentMethod, LocalDate dueDate,
-                        String invoiceNumber) {
+                        String invoiceNumber, UUID recipientUserId) {
         this.type = type;
         this.amount = amount;
         this.entryDate = entryDate;
@@ -185,6 +207,7 @@ public class FinanceEntry extends TenantScopedEntity {
         this.paymentMethod = paymentMethod;
         this.dueDate = dueDate;
         this.invoiceNumber = invoiceNumber;
+        this.recipientUserId = recipientUserId;
     }
 
     /** The drawer's status stepper, kept separate from a full edit — same shape as a post's status. */

@@ -9,6 +9,7 @@ import static org.mockito.Mockito.when;
 import com.frilanceos.backend.auth.AccessService;
 import com.frilanceos.backend.auth.AppSection;
 import com.frilanceos.backend.auth.Role;
+import com.frilanceos.backend.auth.UserAccountRepository;
 import com.frilanceos.backend.clients.ClientAssigneeRepository;
 import com.frilanceos.backend.clients.ClientRepository;
 import com.frilanceos.backend.clients.ClientVisibility;
@@ -55,6 +56,8 @@ class FinanceServiceTest {
     private ClientAssigneeRepository clientAssigneeRepository;
     @Mock
     private AccessService accessService;
+    @Mock
+    private UserAccountRepository userAccountRepository;
 
     private FinanceService financeService;
 
@@ -65,8 +68,11 @@ class FinanceServiceTest {
     @BeforeEach
     void setUp() {
         financeService = new FinanceService(financeEntryRepository, monthlyGoalRepository,
-                new ClientVisibility(clientRepository, clientAssigneeRepository), accessService);
+                new ClientVisibility(clientRepository, clientAssigneeRepository), accessService,
+                userAccountRepository);
         TenantContext.set(tenantId, tenantId);
+        when(accessService.accessFor(any())).thenReturn(
+                com.frilanceos.backend.auth.MemberAccess.uniform(com.frilanceos.backend.auth.AccessLevel.FULL));
         when(clientRepository.findByOwnerId(tenantId)).thenReturn(List.of());
         when(monthlyGoalRepository.findByOwnerIdAndGoalMonth(any(), any())).thenReturn(Optional.empty());
         when(financeEntryRepository.findByOwnerIdAndPaymentStatusAndDueDateBefore(any(), any(), any()))
@@ -312,7 +318,7 @@ class FinanceServiceTest {
 
         FinanceEntryDto dto = financeService.createEntry(owner, new CreateFinanceEntryRequest(
                 FinanceEntryType.EXPENSE, new BigDecimal("3400"), LocalDate.now(), "  Meta Ads  ",
-                null, null, null, null, PaymentMethod.AGENCY_CARD, null, null));
+                null, null, null, null, PaymentMethod.AGENCY_CARD, null, null, null));
 
         assertThat(dto.paymentStatus()).isEqualTo("PAID");
         assertThat(dto.title()).isEqualTo("Meta Ads");
@@ -325,7 +331,7 @@ class FinanceServiceTest {
         assertThatThrownBy(() -> financeService.createEntry(owner, new CreateFinanceEntryRequest(
                 FinanceEntryType.INCOME, new BigDecimal("18000"), LocalDate.now(), "Рахунок",
                 null, null, null, PaymentStatus.PENDING, PaymentMethod.INVOICE,
-                LocalDate.now().minusDays(1), "0143")))
+                LocalDate.now().minusDays(1), "0143", null)))
                 .isInstanceOf(ApiException.class)
                 .satisfies(thrown -> {
                     ApiException api = (ApiException) thrown;
@@ -360,5 +366,70 @@ class FinanceServiceTest {
                 .isInstanceOf(ApiException.class)
                 .satisfies(thrown -> assertThat(((ApiException) thrown).getStatus())
                         .isEqualTo(HttpStatus.FORBIDDEN));
+    }
+
+    // ---- «Моя зп»: a member sees only their own pay -----------------------
+
+    private FinanceEntry payout(UUID recipient, String amount, PaymentStatus status) {
+        FinanceEntry entry = new FinanceEntry(tenantId, FinanceEntryType.PAYOUT, new BigDecimal(amount), "UAH",
+                LocalDate.now(), "Зарплата", null, null, null, "Хтось", status, PaymentMethod.BANK_TRANSFER,
+                null, null, recipient);
+        ReflectionTestUtils.setField(entry, "id", UUID.randomUUID());
+        return entry;
+    }
+
+    @Test
+    void mySalaryAsksForTheCallersOwnPayoutsAndNeverChecksTheFinanceGrant() {
+        UUID me = UUID.randomUUID();
+        SecurityUser smm = new SecurityUser(me, tenantId, Role.SMM);
+        when(financeEntryRepository.findByOwnerIdAndRecipientUserIdAndTypeAndEntryDateBetween(
+                tenantId, me, FinanceEntryType.PAYOUT, month.atDay(1), month.atEndOfMonth()))
+                .thenReturn(List.of(payout(me, "20000", PaymentStatus.PAID),
+                        payout(me, "5000", PaymentStatus.PENDING)));
+
+        var salary = financeService.getMySalary(smm, null);
+
+        assertThat(salary.paidTotal()).isEqualByComparingTo("20000");
+        assertThat(salary.pendingTotal()).isEqualByComparingTo("5000");
+        assertThat(salary.payments()).hasSize(2);
+        // The recipient id is the caller's, from the principal: nobody else's is ever queried.
+        org.mockito.Mockito.verify(financeEntryRepository, org.mockito.Mockito.never())
+                .findByOwnerIdAndEntryDateBetween(any(), any(), any());
+        org.mockito.Mockito.verifyNoInteractions(accessService);
+    }
+
+    @Test
+    void onlyAPayoutMayBeAddressedToAMember() {
+        assertThatThrownBy(() -> financeService.createEntry(owner, new CreateFinanceEntryRequest(
+                FinanceEntryType.INCOME, new BigDecimal("100"), LocalDate.now(), "Рахунок",
+                null, null, null, null, PaymentMethod.INVOICE, null, null, UUID.randomUUID())))
+                .isInstanceOf(ApiException.class)
+                .satisfies(thrown -> assertThat(((ApiException) thrown).getStatus())
+                        .isEqualTo(HttpStatus.BAD_REQUEST));
+    }
+
+    @Test
+    void aRecipientOutsideTheTenantIsNotFound() {
+        UUID stranger = UUID.randomUUID();
+        when(userAccountRepository.findByIdAndAgencyOwnerId(stranger, tenantId)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> financeService.createEntry(owner, new CreateFinanceEntryRequest(
+                FinanceEntryType.PAYOUT, new BigDecimal("100"), LocalDate.now(), "ЗП",
+                null, null, null, null, PaymentMethod.BANK_TRANSFER, null, null, stranger)))
+                .isInstanceOf(ApiException.class)
+                .satisfies(thrown -> assertThat(((ApiException) thrown).getStatus())
+                        .isEqualTo(HttpStatus.NOT_FOUND));
+    }
+
+    @Test
+    void aViewOnlyFinanceGrantDoesNotGetTheMemberRoster() {
+        SecurityUser viewer = new SecurityUser(UUID.randomUUID(), tenantId, Role.PROJECT_MANAGER);
+        when(accessService.accessFor(viewer)).thenReturn(
+                com.frilanceos.backend.auth.MemberAccess.uniform(com.frilanceos.backend.auth.AccessLevel.READ));
+
+        FinanceDto finance = financeService.getFinance(viewer, null, month.toString(), null);
+
+        org.assertj.core.api.Assertions.assertThat(finance.members()).isEmpty();
+        org.mockito.Mockito.verifyNoInteractions(userAccountRepository);
     }
 }

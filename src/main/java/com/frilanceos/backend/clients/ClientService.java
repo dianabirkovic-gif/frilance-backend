@@ -10,6 +10,7 @@ import com.frilanceos.backend.clients.dto.ClientResponse.AssigneeDto;
 import com.frilanceos.backend.clients.dto.ClientResponse.ClientDetailDto;
 import com.frilanceos.backend.clients.dto.ClientResponse.ClientListItemDto;
 import com.frilanceos.backend.clients.dto.CreateClientRequest;
+import com.frilanceos.backend.clients.dto.RevenueScope;
 import com.frilanceos.backend.clients.dto.UpdateClientAssigneesRequest;
 import com.frilanceos.backend.clients.dto.UpdateClientRequest;
 import com.frilanceos.backend.clients.dto.UpdateClientStatusRequest;
@@ -18,12 +19,18 @@ import com.frilanceos.backend.common.security.SecurityUser;
 import com.frilanceos.backend.common.tenant.TenantContext;
 import com.frilanceos.backend.contentplan.Post;
 import com.frilanceos.backend.contentplan.PostRepository;
+import com.frilanceos.backend.finance.FinanceEntry;
+import com.frilanceos.backend.finance.FinanceEntryRepository;
+import com.frilanceos.backend.finance.FinanceEntryType;
 import com.frilanceos.backend.ledger.EventLogEntry;
 import com.frilanceos.backend.ledger.EventLogEntryRepository;
 import java.time.DayOfWeek;
 import java.time.Instant;
+import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
@@ -70,11 +77,14 @@ public class ClientService {
     private final EventLogEntryRepository eventLogEntryRepository;
     private final AccessService accessService;
     private final ClientVisibility clientVisibility;
+    private final FinanceEntryRepository financeEntryRepository;
 
     public ClientService(ClientRepository clientRepository, ClientAssigneeRepository clientAssigneeRepository,
                           UserAccountRepository userAccountRepository,
                           PostRepository postRepository, EventLogEntryRepository eventLogEntryRepository,
-                          AccessService accessService, ClientVisibility clientVisibility) {
+                          AccessService accessService, ClientVisibility clientVisibility,
+                          FinanceEntryRepository financeEntryRepository) {
+        this.financeEntryRepository = financeEntryRepository;
         this.clientRepository = clientRepository;
         this.clientAssigneeRepository = clientAssigneeRepository;
         this.userAccountRepository = userAccountRepository;
@@ -89,8 +99,9 @@ public class ClientService {
         accessService.requireView(currentUser, AppSection.CLIENTS);
         LocalDate today = LocalDate.now();
 
+        Revenue revenue = revenueFor(currentUser, today);
         return clientVisibility.visibleClients(currentUser).stream()
-                .map(client -> toListItem(client, today))
+                .map(client -> toListItem(client, today, revenue))
                 .toList();
     }
 
@@ -131,7 +142,7 @@ public class ClientService {
     public ClientDetailDto getClient(SecurityUser currentUser, UUID clientId) {
         accessService.requireView(currentUser, AppSection.CLIENTS);
         Client client = clientVisibility.findVisibleOrThrow(currentUser, clientId);
-        return toDetail(client, LocalDate.now());
+        return toDetail(client, LocalDate.now(), revenueFor(currentUser, LocalDate.now()));
     }
 
     @Transactional
@@ -146,12 +157,12 @@ public class ClientService {
                 request.stage() != null ? request.stage() : ClientStage.BRIEF);
         clientRepository.save(client);
         replaceAssignees(client, assignees);
-        return toDetail(client, LocalDate.now());
+        return toDetail(client, LocalDate.now(), revenueFor(currentUser, LocalDate.now()));
     }
 
     @Transactional
     public ClientDetailDto updateClient(SecurityUser currentUser, UUID clientId, UpdateClientRequest request) {
-        accessService.requireEdit(currentUser, AppSection.CLIENTS);
+        requireOwnsTenant(currentUser);
         Client client = clientVisibility.findVisibleOrThrow(currentUser, clientId);
         List<UserAccount> assignees =
                 resolveAssigneesInTenant(request.assigneeIds(), TenantContext.currentTenantId());
@@ -160,16 +171,16 @@ public class ClientService {
                 request.cooperationStartDate(), request.serviceCost(), request.contactName(),
                 request.contactRole(), request.contactPhone(), request.contactEmail(), request.stage());
         replaceAssignees(client, assignees);
-        return toDetail(client, LocalDate.now());
+        return toDetail(client, LocalDate.now(), revenueFor(currentUser, LocalDate.now()));
     }
 
     @Transactional
     public ClientDetailDto updateClientStatus(SecurityUser currentUser, UUID clientId,
                                                UpdateClientStatusRequest request) {
-        accessService.requireEdit(currentUser, AppSection.CLIENTS);
+        requireOwnsTenant(currentUser);
         Client client = clientVisibility.findVisibleOrThrow(currentUser, clientId);
         client.updateStatus(request.status());
-        return toDetail(client, LocalDate.now());
+        return toDetail(client, LocalDate.now(), revenueFor(currentUser, LocalDate.now()));
     }
 
     /**
@@ -189,17 +200,62 @@ public class ClientService {
         accessService.requireEdit(currentUser, AppSection.CLIENTS);
         Client client = clientVisibility.findVisibleOrThrow(currentUser, clientId);
         replaceAssignees(client, resolveAssigneesInTenant(request.assigneeIds(), client.getOwnerId()));
-        return toDetail(client, LocalDate.now());
+        return toDetail(client, LocalDate.now(), revenueFor(currentUser, LocalDate.now()));
     }
 
-    @Transactional
-    public void deleteClient(SecurityUser currentUser, UUID clientId) {
+    /**
+     * Whose money the revenue figures show. The owner (and a freelancer, who is
+     * their own tenant) sees what each client is worth to the agency — the
+     * service cost. A team member sees only what they themselves were paid for
+     * that client this month: the settled payouts addressed to them and filed
+     * against it. Nobody else's pay, and not the agency's fee, ever reaches them.
+     *
+     * <p>Computed once per request and handed down, so a list of forty clients
+     * is one finance query, not forty.
+     */
+    private Revenue revenueFor(SecurityUser currentUser, LocalDate today) {
+        if (RoleAccessPolicy.forRole(currentUser.getRole()).ownsTenant()) {
+            return Revenue.agency();
+        }
+        YearMonth month = YearMonth.from(today);
+        Map<UUID, BigDecimal> perClient = new HashMap<>();
+        financeEntryRepository
+                .findByOwnerIdAndRecipientUserIdAndTypeAndEntryDateBetween(
+                        TenantContext.currentTenantId(), currentUser.getUserId(), FinanceEntryType.PAYOUT,
+                        month.atDay(1), month.atEndOfMonth())
+                .stream()
+                .filter(FinanceEntry::isSettled)
+                .filter(entry -> entry.getClientId() != null)
+                .forEach(entry -> perClient.merge(entry.getClientId(), entry.getAmount(), BigDecimal::add));
+        return Revenue.personal(perClient);
+    }
+
+    private record Revenue(RevenueScope scope, Map<UUID, BigDecimal> personal) {
+        static Revenue agency() {
+            return new Revenue(RevenueScope.AGENCY, Map.of());
+        }
+
+        static Revenue personal(Map<UUID, BigDecimal> perClient) {
+            return new Revenue(RevenueScope.PERSONAL, perClient);
+        }
+
+        /** Null is "no figure" — rendered as a dash, never as a ₴0 that reads as fact. */
+        BigDecimal forClient(Client client) {
+            return scope == RevenueScope.AGENCY ? client.getServiceCost() : personal.get(client.getId());
+        }
+    }
+
+    private void requireOwnsTenant(SecurityUser currentUser) {
+        // Editing what a client *is* — its terms, its contact, its status — is the
+        // agency owner's. The Clients grant still decides who may open the section
+        // and who may add notes, files and staffing.
         accessService.requireEdit(currentUser, AppSection.CLIENTS);
-        Client client = clientVisibility.findVisibleOrThrow(currentUser, clientId);
-        clientRepository.delete(client);
+        if (!RoleAccessPolicy.forRole(currentUser.getRole()).ownsTenant()) {
+            throw ApiException.forbidden("Only the agency owner can edit a client");
+        }
     }
 
-    private ClientListItemDto toListItem(Client client, LocalDate today) {
+    private ClientListItemDto toListItem(Client client, LocalDate today, Revenue revenue) {
         return new ClientListItemDto(
                 client.getId().toString(),
                 client.getName(),
@@ -207,11 +263,12 @@ public class ClientService {
                 assigneesOf(client),
                 client.getStatus().name(),
                 nextPostLabel(client, today),
-                client.getServiceCost(),
+                revenue.forClient(client),
+                revenue.scope(),
                 lastActivityLabel(client));
     }
 
-    private ClientDetailDto toDetail(Client client, LocalDate today) {
+    private ClientDetailDto toDetail(Client client, LocalDate today, Revenue revenue) {
         List<ActivityEntryDto> activity = eventLogEntryRepository
                 .findByOwnerIdAndClientIdOrderByOccurredAtDesc(client.getOwnerId(), client.getId(), PageRequest.of(0, 10))
                 .stream()
@@ -222,20 +279,25 @@ public class ClientService {
                         entry.getDescription()))
                 .toList();
 
+        boolean ownerView = revenue.scope() == RevenueScope.AGENCY;
         return new ClientDetailDto(
                 client.getId().toString(),
                 client.getName(),
                 client.getNiche(),
                 assigneesOf(client),
                 client.getStatus().name(),
-                client.getServiceCost(),
+                revenue.forClient(client),
+                revenue.scope(),
                 CooperationDurationFormatter.format(client.getCooperationStartDate(), client.getStatus(), today),
                 client.getContactName(),
                 client.getContactRole(),
                 client.getContactPhone(),
                 client.getContactEmail(),
                 client.getStage().name(),
-                activity);
+                activity,
+                ownerView ? client.getTariffPlan() : null,
+                ownerView ? client.getCooperationStartDate() : null,
+                ownerView ? client.getServiceCost() : null);
     }
 
     /**

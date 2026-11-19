@@ -4,6 +4,7 @@ import com.frilanceos.backend.common.security.SecurityUser;
 import com.frilanceos.backend.finance.dto.CreateFinanceEntryRequest;
 import com.frilanceos.backend.finance.dto.FinanceResponse.FinanceDto;
 import com.frilanceos.backend.finance.dto.FinanceResponse.FinanceEntryDto;
+import com.frilanceos.backend.finance.dto.FinanceResponse.MySalaryDto;
 import com.frilanceos.backend.finance.dto.UpdateFinanceEntryRequest;
 import com.frilanceos.backend.finance.dto.UpdatePaymentStatusRequest;
 import jakarta.validation.Valid;
@@ -43,6 +44,17 @@ public class FinanceController {
                                                   @RequestParam(required = false) String month,
                                                   @RequestParam(required = false) FinanceEntryType type) {
         return ResponseEntity.ok(financeService.getFinance(currentUser, clientId, month, type));
+    }
+
+    /**
+     * «Моя зп». Open to any signed-in member regardless of Finance grant — see
+     * {@link FinanceService#getMySalary}. Declared before the {id} routes only
+     * for readability; there is no path variable it could collide with.
+     */
+    @GetMapping("/my-salary")
+    public ResponseEntity<MySalaryDto> getMySalary(@AuthenticationPrincipal SecurityUser currentUser,
+                                                    @RequestParam(required = false) String month) {
+        return ResponseEntity.ok(financeService.getMySalary(currentUser, month));
     }
 
     @PostMapping("/entries")

@@ -33,6 +33,12 @@ public record CreateFinanceEntryRequest(
         @NotNull PaymentMethod paymentMethod,
         /** «Термін оплати». Null means nothing is owed, so the row can never read as overdue. */
         LocalDate dueDate,
-        @Size(max = 32) String invoiceNumber
+        @Size(max = 32) String invoiceNumber,
+        /**
+         * Only for a PAYOUT: the team member being paid. The member then sees
+         * this row under «Моя зп». Optional — a payout to someone without a
+         * login keeps a free-text {@code counterparty}.
+         */
+        UUID recipientUserId
 ) {
 }

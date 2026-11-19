@@ -26,6 +26,8 @@ public final class FinanceResponse {
             /** The chips' filter, echoed back; null means «Усі операції». */
             String selectedType,
             List<FinanceClientDto> clients,
+            /** Active team members a payout can be addressed to — the create form's recipient picker. */
+            List<FinanceMemberDto> members,
             FinanceSummaryDto summary,
             List<FinanceFlowPointDto> flow,
             List<FinanceEntryDto> entries
@@ -104,7 +106,48 @@ public final class FinanceResponse {
              * overdue operation, carried forward so it stays visible until it
              * is settled. The table says so rather than showing a stray date.
              */
-            boolean carriedOver
+            boolean carriedOver,
+            /** The team member a payout is paid to, when it is paid to one. */
+            String recipientUserId
+    ) {
+    }
+
+    /** One row of the recipient picker. */
+    public record FinanceMemberDto(
+            String id,
+            String name
+    ) {
+    }
+
+    /**
+     * «Моя зп»: one member's own pay for one month. Deliberately a different
+     * shape from {@link FinanceEntryDto} — no client, invoice or counterparty
+     * — so nothing about the agency's money can leak through it by being
+     * added to the register's DTO later.
+     */
+    public record MySalaryDto(
+            String month,
+            String currency,
+            /** Paid out this month. */
+            BigDecimal paidTotal,
+            /** Accrued but not yet paid. */
+            BigDecimal pendingTotal,
+            List<MySalaryPaymentDto> payments
+    ) {
+    }
+
+    public record MySalaryPaymentDto(
+            String id,
+            String title,
+            String description,
+            BigDecimal amount,
+            String currency,
+            LocalDate entryDate,
+            LocalDate dueDate,
+            /** {@code PENDING} or {@code PAID}. */
+            String paymentStatus,
+            boolean overdue,
+            String paymentMethod
     ) {
     }
 

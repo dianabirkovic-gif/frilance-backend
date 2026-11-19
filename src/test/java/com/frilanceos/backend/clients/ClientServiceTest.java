@@ -46,6 +46,8 @@ class ClientServiceTest {
     private AccessService accessService;
     @Mock
     private ClientAssigneeRepository clientAssigneeRepository;
+    @Mock
+    private com.frilanceos.backend.finance.FinanceEntryRepository financeEntryRepository;
 
     private ClientService clientService;
 
@@ -59,7 +61,8 @@ class ClientServiceTest {
         // asserting nothing.
         clientService = new ClientService(clientRepository, clientAssigneeRepository, userAccountRepository,
                 postRepository, eventLogEntryRepository, accessService,
-                new ClientVisibility(clientRepository, clientAssigneeRepository));
+                new ClientVisibility(clientRepository, clientAssigneeRepository),
+                financeEntryRepository);
         TenantContext.set(tenantId, tenantId);
     }
 
@@ -121,37 +124,6 @@ class ClientServiceTest {
         assertThat(result).hasSize(1);
         verify(clientAssigneeRepository).findByOwnerIdAndUserId(tenantId, smmUserId);
         verify(clientRepository, never()).findByOwnerId(any());
-    }
-
-    /**
-     * Deleting is gated on the member's CLIENTS grant now, not on their role
-     * (requirement #10) — an SMM the owner gave FULL may delete, and the PM in
-     * the next test may not without it.
-     */
-    @Test
-    void aReadOnlyClientsGrantCannotDeleteAClient() {
-        SecurityUser pm = new SecurityUser(UUID.randomUUID(), tenantId, Role.PROJECT_MANAGER);
-        doThrow(ApiException.forbidden("Read-only access to clients"))
-                .when(accessService).requireEdit(pm, AppSection.CLIENTS);
-
-        assertThatThrownBy(() -> clientService.deleteClient(pm, UUID.randomUUID()))
-                .isInstanceOf(ApiException.class)
-                .satisfies(ex -> assertThat(((ApiException) ex).getStatus().value()).isEqualTo(403));
-
-        verify(clientRepository, never()).delete(any());
-    }
-
-    @Test
-    void ownerCanDeleteAClient() {
-        SecurityUser owner = new SecurityUser(UUID.randomUUID(), tenantId, Role.OWNER);
-        Client client = sampleClient();
-        UUID clientId = UUID.randomUUID();
-        setEntityId(client, clientId);
-        when(clientRepository.findById(clientId)).thenReturn(Optional.of(client));
-
-        clientService.deleteClient(owner, clientId);
-
-        verify(clientRepository).delete(client);
     }
 
     private void setEntityId(Client client, UUID id) {

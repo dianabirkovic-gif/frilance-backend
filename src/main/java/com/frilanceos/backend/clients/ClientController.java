@@ -3,6 +3,8 @@ package com.frilanceos.backend.clients;
 import com.frilanceos.backend.clients.dto.ClientResponse.AssigneeDto;
 import com.frilanceos.backend.clients.dto.ClientResponse.ClientDetailDto;
 import com.frilanceos.backend.clients.dto.ClientResponse.ClientListItemDto;
+import com.frilanceos.backend.clients.dto.ClientTrashResponse.EmptyTrashResultDto;
+import com.frilanceos.backend.clients.dto.ClientTrashResponse.TrashDto;
 import com.frilanceos.backend.clients.dto.CreateClientRequest;
 import com.frilanceos.backend.clients.dto.UpdateClientAssigneesRequest;
 import com.frilanceos.backend.clients.dto.UpdateClientRequest;
@@ -28,9 +30,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class ClientController {
 
     private final ClientService clientService;
+    private final ClientTrashService trashService;
 
-    public ClientController(ClientService clientService) {
+    public ClientController(ClientService clientService, ClientTrashService trashService) {
         this.clientService = clientService;
+        this.trashService = trashService;
     }
 
     /** The team roster the assignee picker offers — see ClientService#listAssignableMembers. */
@@ -77,10 +81,37 @@ public class ClientController {
         return clientService.updateClientAssignees(currentUser, id, request);
     }
 
+    /** «Видалити»: moves the client to the trash, from where it can be restored. Owner-only. */
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> deleteClient(@AuthenticationPrincipal SecurityUser currentUser,
                                               @PathVariable UUID id) {
-        clientService.deleteClient(currentUser, id);
+        trashService.moveToTrash(currentUser, id);
         return ResponseEntity.noContent().build();
+    }
+
+    /** The trash: deleted clients and when each will be purged. Owner-only. */
+    @GetMapping("/trash")
+    public ResponseEntity<TrashDto> trash(@AuthenticationPrincipal SecurityUser currentUser) {
+        return ResponseEntity.ok(trashService.list(currentUser));
+    }
+
+    @PostMapping("/{id}/restore")
+    public ResponseEntity<Void> restoreClient(@AuthenticationPrincipal SecurityUser currentUser,
+                                               @PathVariable UUID id) {
+        trashService.restore(currentUser, id);
+        return ResponseEntity.noContent().build();
+    }
+
+    /** Deletes a client already in the trash for good. An active client is a 404 here. */
+    @DeleteMapping("/{id}/permanent")
+    public ResponseEntity<Void> purgeClient(@AuthenticationPrincipal SecurityUser currentUser,
+                                             @PathVariable UUID id) {
+        trashService.purge(currentUser, id);
+        return ResponseEntity.noContent().build();
+    }
+
+    @DeleteMapping("/trash")
+    public ResponseEntity<EmptyTrashResultDto> emptyTrash(@AuthenticationPrincipal SecurityUser currentUser) {
+        return ResponseEntity.ok(trashService.emptyTrash(currentUser));
     }
 }

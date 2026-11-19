@@ -2,6 +2,9 @@ package com.frilanceos.backend.finance;
 
 import com.frilanceos.backend.auth.AccessService;
 import com.frilanceos.backend.auth.AppSection;
+import com.frilanceos.backend.auth.UserAccount;
+import com.frilanceos.backend.auth.UserAccountRepository;
+import com.frilanceos.backend.auth.UserStatus;
 import com.frilanceos.backend.clients.Client;
 import com.frilanceos.backend.clients.ClientVisibility;
 import com.frilanceos.backend.common.exception.ApiException;
@@ -12,6 +15,9 @@ import com.frilanceos.backend.finance.dto.FinanceResponse.FinanceClientDto;
 import com.frilanceos.backend.finance.dto.FinanceResponse.FinanceDto;
 import com.frilanceos.backend.finance.dto.FinanceResponse.FinanceEntryDto;
 import com.frilanceos.backend.finance.dto.FinanceResponse.FinanceFlowPointDto;
+import com.frilanceos.backend.finance.dto.FinanceResponse.FinanceMemberDto;
+import com.frilanceos.backend.finance.dto.FinanceResponse.MySalaryDto;
+import com.frilanceos.backend.finance.dto.FinanceResponse.MySalaryPaymentDto;
 import com.frilanceos.backend.finance.dto.FinanceResponse.FinanceSummaryDto;
 import com.frilanceos.backend.finance.dto.UpdateFinanceEntryRequest;
 import com.frilanceos.backend.finance.dto.UpdatePaymentStatusRequest;
@@ -60,11 +66,14 @@ public class FinanceService {
     private final MonthlyGoalRepository monthlyGoalRepository;
     private final ClientVisibility clientVisibility;
     private final AccessService accessService;
+    private final UserAccountRepository userAccountRepository;
 
     public FinanceService(FinanceEntryRepository financeEntryRepository,
                            MonthlyGoalRepository monthlyGoalRepository,
                            ClientVisibility clientVisibility,
-                           AccessService accessService) {
+                           AccessService accessService,
+                           UserAccountRepository userAccountRepository) {
+        this.userAccountRepository = userAccountRepository;
         this.financeEntryRepository = financeEntryRepository;
         this.monthlyGoalRepository = monthlyGoalRepository;
         this.clientVisibility = clientVisibility;
@@ -123,6 +132,10 @@ public class FinanceService {
                 selectedClientId != null ? selectedClientId.toString() : null,
                 type != null ? type.name() : null,
                 clients,
+                // The roster is only for the payout recipient picker, i.e. for those who can
+                // write the register; GET /team stays the owner's, so view-only gets nothing.
+                accessService.accessFor(currentUser).canEdit(AppSection.FINANCE)
+                        ? activeMembers(tenantId) : List.of(),
                 summarize(tenantId, yearMonth, monthEntries, previousEntries, overdue, today),
                 flow(yearMonth, monthEntries, today),
                 register.stream()
@@ -132,11 +145,61 @@ public class FinanceService {
                         .toList());
     }
 
+    /**
+     * «Моя зп»: the caller's own payouts for one month, and nothing else.
+     *
+     * <p>Deliberately <em>no</em> {@link AccessService} check. Every team member
+     * may see their own pay whatever their Finance grant says — the grant opens
+     * the agency-wide register, this opens one's own line of it. The whole
+     * boundary is the recipient filter: the id comes from the authenticated
+     * principal, never from a request parameter, so there is no input that
+     * could ask for somebody else's pay. The DTO is its own narrow shape for
+     * the same reason (see {@code MySalaryDto}).
+     */
+    @Transactional(readOnly = true)
+    public MySalaryDto getMySalary(SecurityUser currentUser, String month) {
+        UUID tenantId = TenantContext.currentTenantId();
+        YearMonth yearMonth = parseMonth(month);
+        LocalDate today = LocalDate.now();
+
+        List<FinanceEntry> payouts = financeEntryRepository
+                .findByOwnerIdAndRecipientUserIdAndTypeAndEntryDateBetween(
+                        tenantId, currentUser.getUserId(), FinanceEntryType.PAYOUT,
+                        yearMonth.atDay(1), yearMonth.atEndOfMonth());
+
+        BigDecimal paid = payouts.stream().filter(FinanceEntry::isSettled)
+                .map(FinanceEntry::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal pending = payouts.stream().filter(entry -> !entry.isSettled())
+                .map(FinanceEntry::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
+
+        return new MySalaryDto(
+                yearMonth.toString(),
+                DEFAULT_CURRENCY,
+                paid,
+                pending,
+                payouts.stream()
+                        .sorted(Comparator.comparing(FinanceEntry::getEntryDate).reversed()
+                                .thenComparing(FinanceEntry::getTitle))
+                        .map(entry -> new MySalaryPaymentDto(
+                                entry.getId().toString(),
+                                entry.getTitle(),
+                                entry.getDescription(),
+                                entry.getAmount(),
+                                entry.getCurrency(),
+                                entry.getEntryDate(),
+                                entry.getDueDate(),
+                                entry.getPaymentStatus().name(),
+                                entry.isOverdue(today),
+                                entry.getPaymentMethod().name()))
+                        .toList());
+    }
+
     @Transactional
     public FinanceEntryDto createEntry(SecurityUser currentUser, CreateFinanceEntryRequest request) {
         accessService.requireEdit(currentUser, AppSection.FINANCE);
         Client client = resolveClient(currentUser, request.clientId());
         requireDueAfterIssue(request.entryDate(), request.dueDate());
+        UserAccount recipient = resolveRecipient(request.type(), request.recipientUserId());
 
         FinanceEntry entry = new FinanceEntry(
                 TenantContext.currentTenantId(),
@@ -148,11 +211,12 @@ public class FinanceService {
                 trimToNull(request.description()),
                 client != null ? client.getId() : null,
                 client != null ? client.getName() : null,
-                trimToNull(request.counterparty()),
+                counterpartyFor(recipient, request.counterparty()),
                 request.paymentStatus() != null ? request.paymentStatus() : PaymentStatus.PAID,
                 request.paymentMethod(),
                 request.dueDate(),
-                trimToNull(request.invoiceNumber()));
+                trimToNull(request.invoiceNumber()),
+                recipient != null ? recipient.getId() : null);
         financeEntryRepository.save(entry);
         return toDto(entry, YearMonth.from(entry.getEntryDate()), LocalDate.now());
     }
@@ -166,6 +230,7 @@ public class FinanceService {
         // is filed against.
         Client client = resolveClient(currentUser, request.clientId());
         requireDueAfterIssue(request.entryDate(), request.dueDate());
+        UserAccount recipient = resolveRecipient(request.type(), request.recipientUserId());
 
         entry.update(
                 request.type(),
@@ -175,11 +240,12 @@ public class FinanceService {
                 trimToNull(request.description()),
                 client != null ? client.getId() : null,
                 client != null ? client.getName() : null,
-                trimToNull(request.counterparty()),
+                counterpartyFor(recipient, request.counterparty()),
                 request.paymentStatus(),
                 request.paymentMethod(),
                 request.dueDate(),
-                trimToNull(request.invoiceNumber()));
+                trimToNull(request.invoiceNumber()),
+                recipient != null ? recipient.getId() : null);
         return toDto(entry, YearMonth.from(entry.getEntryDate()), LocalDate.now());
     }
 
@@ -345,6 +411,37 @@ public class FinanceService {
         return Math.min(Math.max(percent, 0), 100);
     }
 
+    /**
+     * The team member a payout is addressed to. Resolved inside the caller's
+     * tenant — an id from another agency 404s the same as one that does not
+     * exist — and only a PAYOUT may carry one: a recipient on an invoice would
+     * quietly publish that invoice on somebody's «Моя зп».
+     */
+    private UserAccount resolveRecipient(FinanceEntryType type, UUID recipientUserId) {
+        if (recipientUserId == null) {
+            return null;
+        }
+        if (type != FinanceEntryType.PAYOUT) {
+            throw ApiException.badRequest("Only a payout can be addressed to a team member");
+        }
+        return userAccountRepository
+                .findByIdAndAgencyOwnerId(recipientUserId, TenantContext.currentTenantId())
+                .orElseThrow(() -> ApiException.notFound("Team member not found"));
+    }
+
+    /** The register's «Отримувач» for a payout to a member is their name; free text otherwise. */
+    private static String counterpartyFor(UserAccount recipient, String counterparty) {
+        return recipient != null ? recipient.getFullName() : trimToNull(counterparty);
+    }
+
+    private List<FinanceMemberDto> activeMembers(UUID tenantId) {
+        return userAccountRepository.findByAgencyOwnerId(tenantId).stream()
+                .filter(account -> account.getStatus() == UserStatus.ACTIVE)
+                .sorted(Comparator.comparing(UserAccount::getFullName))
+                .map(account -> new FinanceMemberDto(account.getId().toString(), account.getFullName()))
+                .toList();
+    }
+
     private Client resolveClient(SecurityUser currentUser, UUID clientId) {
         return clientId != null ? clientVisibility.findVisibleOrThrow(currentUser, clientId) : null;
     }
@@ -407,6 +504,7 @@ public class FinanceService {
                 entry.isOverdue(today),
                 entry.getPaymentMethod().name(),
                 entry.getInvoiceNumber(),
-                !YearMonth.from(entry.getEntryDate()).equals(viewedMonth));
+                !YearMonth.from(entry.getEntryDate()).equals(viewedMonth),
+                entry.getRecipientUserId() != null ? entry.getRecipientUserId().toString() : null);
     }
 }

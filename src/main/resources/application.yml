@@ -17,6 +17,15 @@ spring:
       hibernate:
         jdbc:
           time_zone: UTC
+  servlet:
+    multipart:
+      # The ceiling for any upload: ad videos (100 MB, see CreativeFiles). Each
+      # feature enforces its own, smaller bound in code — client-card files stay
+      # at 10 MB (ClientAttachmentsService), creative images at 10 MB — so this
+      # is only the outer limit. The reverse proxy must allow it for the
+      # creatives route too (see the Caddyfile).
+      max-file-size: 100MB
+      max-request-size: 101MB
   flyway:
     enabled: true
     # Schema only. Demo seed data lives in db/dev-seed and is added to the
@@ -27,6 +36,14 @@ server:
   port: ${PORT:8080}
 
 app:
+  trash:
+    # How long a deleted client stays recoverable. After this the daily purge deletes it for good
+    # (and its files from disk); until then «Відновити» brings it back exactly as it was.
+    retention-days: ${TRASH_RETENTION_DAYS:30}
+  storage:
+    # Directory for uploaded files. In the container this is a mounted volume —
+    # see the compose file; a path inside the image would vanish on redeploy.
+    dir: ${STORAGE_DIR:./data/uploads}
   jwt:
     # Base64-encoded HS256 key (>= 32 bytes), e.g. `openssl rand -base64 48`.
     # No default: a missing JWT_SECRET must stop the app, never fall back to a

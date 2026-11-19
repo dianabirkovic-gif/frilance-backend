@@ -2,6 +2,8 @@
 # for. Datasource comes from each test's Testcontainers @DynamicPropertySource.
 # Decodes to a throwaway "change-me…" string; never used outside the test JVM.
 app:
+  storage:
+    dir: ${java.io.tmpdir}/frilance-test-uploads
   jwt:
     secret: Y2hhbmdlLW1lLXRvLWEtcmVhbC1iYXNlNjQtc2VjcmV0LWJlZm9yZS1hbnktcmVhbC11c2U=
   cors:

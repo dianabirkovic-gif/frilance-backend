@@ -24,4 +24,11 @@ public interface PostRepository extends JpaRepository<Post, UUID> {
     /** The client card's "next scheduled post" — nearest upcoming post for one client. */
     Optional<Post> findFirstByOwnerIdAndClientIdAndScheduledDateGreaterThanEqualOrderByScheduledDateAsc(
             UUID ownerId, UUID clientId, LocalDate from);
+
+    /**
+     * A client's posts, for when the client is deleted. {@code post.client_id} has no
+     * foreign key (it predates the content plan), so the database does not cascade
+     * this — without it the posts would outlive their client as orphans.
+     */
+    void deleteByOwnerIdAndClientId(UUID ownerId, UUID clientId);
 }

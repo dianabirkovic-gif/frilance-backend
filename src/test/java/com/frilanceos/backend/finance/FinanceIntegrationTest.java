@@ -20,6 +20,7 @@ import com.frilanceos.backend.common.security.JwtService;
 import com.frilanceos.backend.finance.dto.CreateFinanceEntryRequest;
 import com.frilanceos.backend.finance.dto.FinanceResponse.FinanceDto;
 import com.frilanceos.backend.finance.dto.FinanceResponse.FinanceEntryDto;
+import com.frilanceos.backend.finance.dto.FinanceResponse.MySalaryDto;
 import com.frilanceos.backend.finance.dto.UpdatePaymentStatusRequest;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -206,7 +207,7 @@ class FinanceIntegrationTest {
                 HttpMethod.POST,
                 new HttpEntity<>(new CreateFinanceEntryRequest(FinanceEntryType.EXPENSE,
                         new BigDecimal("3400"), LocalDate.now(), "Meta Ads", null, null, null, null,
-                        PaymentMethod.AGENCY_CARD, null, null), bearer(reader)),
+                        PaymentMethod.AGENCY_CARD, null, null, null), bearer(reader)),
                 String.class);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
@@ -222,7 +223,8 @@ class FinanceIntegrationTest {
                 new HttpEntity<>(new CreateFinanceEntryRequest(FinanceEntryType.INCOME,
                         new BigDecimal("41000"), dayThisMonth(3), "MUSE'23 — рахунок #0144",
                         "Таргетована реклама", client.getId(), null, PaymentStatus.PENDING,
-                        PaymentMethod.INVOICE, dayThisMonth(3).plusDays(7), "0144"), bearer(owner.accessToken())),
+                        PaymentMethod.INVOICE, dayThisMonth(3).plusDays(7), "0144", null),
+                        bearer(owner.accessToken())),
                 FinanceEntryDto.class).getBody();
 
         assertThat(created.clientName()).isEqualTo("MUSE'23");
@@ -281,5 +283,72 @@ class FinanceIntegrationTest {
 
         assertThat(getFinance(ownerA.accessToken(), "?clientId=" + clientOfB.getId()).getStatusCode())
                 .isEqualTo(HttpStatus.NOT_FOUND);
+    }
+
+    // ---- «Моя зп» ----------------------------------------------------------
+
+    private UserAccount saveMember(UUID ownerId, String fullName, AccessLevel financeLevel) {
+        Map<AppSection, AccessLevel> levels = new EnumMap<>(AppSection.class);
+        for (AppSection section : AppSection.values()) {
+            levels.put(section, AccessLevel.NONE);
+        }
+        levels.put(AppSection.FINANCE, financeLevel);
+        return userAccountRepository.save(new UserAccount("member-" + UUID.randomUUID() + "@example.com",
+                passwordEncoder.encode("password123"), fullName, Role.SMM, WorkMode.AGENCY, ownerId,
+                UserStatus.ACTIVE, null, new MemberAccess(levels)));
+    }
+
+    private ResponseEntity<MySalaryDto> getMySalary(String token) {
+        return restTemplate.exchange(url("/api/v1/finance/my-salary"), HttpMethod.GET,
+                new HttpEntity<>(bearer(token)), MySalaryDto.class);
+    }
+
+    private void payTo(String ownerToken, UUID recipient, String amount) {
+        ResponseEntity<String> response = restTemplate.exchange(url("/api/v1/finance/entries"), HttpMethod.POST,
+                new HttpEntity<>(new CreateFinanceEntryRequest(FinanceEntryType.PAYOUT, new BigDecimal(amount),
+                        dayThisMonth(1), "Зарплата", null, null, null, PaymentStatus.PAID,
+                        PaymentMethod.BANK_TRANSFER, null, null, recipient), bearer(ownerToken)),
+                String.class);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+    }
+
+    /** The point of the feature: two members, each sees their own line and not the other's. */
+    @Test
+    void eachMemberSeesOnlyTheirOwnSalaryEvenWithoutAFinanceGrant() {
+        AuthResponse owner = registerAgencyOwner();
+        UserAccount oksana = saveMember(tenantOf(owner), "Оксана", AccessLevel.NONE);
+        UserAccount ivan = saveMember(tenantOf(owner), "Іван", AccessLevel.NONE);
+        payTo(owner.accessToken(), oksana.getId(), "20000");
+        payTo(owner.accessToken(), ivan.getId(), "31000");
+
+        MySalaryDto mine = getMySalary(jwtService.issueAccessToken(oksana)).getBody();
+        MySalaryDto his = getMySalary(jwtService.issueAccessToken(ivan)).getBody();
+
+        assertThat(mine.paidTotal()).isEqualByComparingTo("20000");
+        assertThat(mine.payments()).hasSize(1);
+        assertThat(his.paidTotal()).isEqualByComparingTo("31000");
+        assertThat(his.payments()).hasSize(1);
+
+        // Without the grant, the agency-wide register stays closed to them.
+        assertThat(getFinance(jwtService.issueAccessToken(oksana), "").getStatusCode())
+                .isEqualTo(HttpStatus.FORBIDDEN);
+    }
+
+    @Test
+    void anotherAgencysMemberCannotBeAddressedAndSeesNothingOfOurs() {
+        AuthResponse ownerA = registerAgencyOwner();
+        AuthResponse ownerB = registerAgencyOwner();
+        UserAccount memberOfB = saveMember(tenantOf(ownerB), "Чужа", AccessLevel.NONE);
+        UserAccount memberOfA = saveMember(tenantOf(ownerA), "Своя", AccessLevel.NONE);
+        payTo(ownerA.accessToken(), memberOfA.getId(), "9000");
+
+        ResponseEntity<String> response = restTemplate.exchange(url("/api/v1/finance/entries"), HttpMethod.POST,
+                new HttpEntity<>(new CreateFinanceEntryRequest(FinanceEntryType.PAYOUT, new BigDecimal("1000"),
+                        dayThisMonth(1), "Зарплата", null, null, null, PaymentStatus.PAID,
+                        PaymentMethod.BANK_TRANSFER, null, null, memberOfB.getId()),
+                        bearer(ownerA.accessToken())), String.class);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+
+        assertThat(getMySalary(jwtService.issueAccessToken(memberOfB)).getBody().payments()).isEmpty();
     }
 }

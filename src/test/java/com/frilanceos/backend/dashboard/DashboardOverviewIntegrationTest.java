@@ -12,6 +12,13 @@ import com.frilanceos.backend.auth.dto.RegisterRequest;
 import com.frilanceos.backend.dashboard.dto.DashboardOverviewResponse;
 import com.frilanceos.backend.team.dto.InviteTeamMemberRequest;
 import com.frilanceos.backend.team.dto.InviteTeamMemberResponse;
+import com.frilanceos.backend.finance.FinanceEntryType;
+import com.frilanceos.backend.finance.PaymentMethod;
+import com.frilanceos.backend.finance.PaymentStatus;
+import com.frilanceos.backend.finance.dto.CreateFinanceEntryRequest;
+import com.frilanceos.backend.finance.dto.FinanceResponse.FinanceDto;
+import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.EnumMap;
 import java.util.Map;
 import java.util.UUID;
@@ -126,6 +133,7 @@ class DashboardOverviewIntegrationTest {
         assertThat(overview).isNotNull();
         assertThat(overview.revenue()).isNull();
         assertThat(overview.financeSummary().rows()).isEmpty();
+        assertThat(overview.financeSummary().scope()).isEqualTo("PERSONAL");
         assertThat(overview.attentionItems()).isEmpty();
         assertThat(overview.contentPlanWeek()).isEmpty();
         // The roster is owner-only, and the workload panel is the roster with
@@ -144,5 +152,103 @@ class DashboardOverviewIntegrationTest {
 
     private String url(String path) {
         return "http://localhost:" + port + path;
+    }
+
+    // ---- Team members never see the agency's money or load ----------------
+
+    private AuthResponse registerOwner() {
+        return restTemplate.postForObject(url("/api/v1/auth/register"),
+                new RegisterRequest("owner-" + UUID.randomUUID() + "@example.com", "password123",
+                        "Власниця", WorkMode.AGENCY),
+                AuthResponse.class);
+    }
+
+    private HttpHeaders bearer(String token) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBearerAuth(token);
+        return headers;
+    }
+
+    private AuthResponse inviteMember(AuthResponse owner, Role role, Map<AppSection, AccessLevel> access) {
+        String email = "member-" + UUID.randomUUID() + "@example.com";
+        InviteTeamMemberResponse invite = restTemplate.exchange(url("/api/v1/team/invite"), HttpMethod.POST,
+                new HttpEntity<>(new InviteTeamMemberRequest("Учасниця", email, role, access),
+                        bearer(owner.accessToken())),
+                InviteTeamMemberResponse.class).getBody();
+        return restTemplate.postForObject(url("/api/v1/auth/claim-invite"),
+                new ClaimInviteRequest(email, invite.inviteToken(), "memberpass1"), AuthResponse.class);
+    }
+
+    private DashboardOverviewResponse overviewFor(AuthResponse who) {
+        return restTemplate.exchange(url("/api/v1/dashboard/overview"), HttpMethod.GET,
+                new HttpEntity<>(bearer(who.accessToken())), DashboardOverviewResponse.class).getBody();
+    }
+
+    private Map<AppSection, AccessLevel> fullEverywhere() {
+        Map<AppSection, AccessLevel> access = new EnumMap<>(AppSection.class);
+        for (AppSection section : AppSection.values()) {
+            access.put(section, AccessLevel.FULL);
+        }
+        return access;
+    }
+
+    /**
+     * Even a member the owner granted Finance FULL gets no agency revenue or
+     * finance picture on the Overview — only their own pay. The grant opens the
+     * register on its own screen; this screen is the owner's view of the business.
+     */
+    @Test
+    void aMemberWithFullFinanceStillSeesOnlyTheirOwnPayOnTheOverview() {
+        AuthResponse owner = registerOwner();
+        AuthResponse member = inviteMember(owner, Role.SMM, fullEverywhere());
+
+        // The owner files a payout to this member and one to nobody on the team.
+        FinanceDto register = restTemplate.exchange(url("/api/v1/finance"), HttpMethod.GET,
+                new HttpEntity<>(bearer(owner.accessToken())), FinanceDto.class).getBody();
+        UUID memberId = UUID.fromString(register.members().get(0).id());
+        for (UUID recipient : new UUID[] {memberId, null}) {
+            restTemplate.exchange(url("/api/v1/finance/entries"), HttpMethod.POST,
+                    new HttpEntity<>(new CreateFinanceEntryRequest(FinanceEntryType.PAYOUT,
+                            new BigDecimal(recipient != null ? "20000" : "99000"), LocalDate.now(), "Зарплата",
+                            null, null, null, PaymentStatus.PAID, PaymentMethod.BANK_TRANSFER, null, null,
+                            recipient), bearer(owner.accessToken())), String.class);
+        }
+
+        DashboardOverviewResponse overview = overviewFor(member);
+
+        assertThat(overview.revenue()).isNull();
+        assertThat(overview.financeSummary().scope()).isEqualTo("PERSONAL");
+        assertThat(overview.financeSummary().rows()).extracting(row -> row.label())
+                .containsExactly("Виплачено", "Очікує виплати");
+        assertThat(overview.financeSummary().rows().get(0).amount()).isEqualByComparingTo("20000");
+        // None of the agency's other money — the 99 000 payout — is anywhere in it.
+        assertThat(overview.financeSummary().rows())
+                .allSatisfy(row -> assertThat(row.amount()).isLessThanOrEqualTo(new BigDecimal("20000")));
+        assertThat(overview.eventLedger()).allSatisfy(entry -> {
+            assertThat(entry.amount()).isNull();
+            assertThat(entry.tag()).isNotEqualTo("MONEY");
+        });
+    }
+
+    @Test
+    void theOwnerKeepsTheAgencyPicture() {
+        DashboardOverviewResponse overview = overviewFor(registerOwner());
+
+        assertThat(overview.financeSummary().scope()).isEqualTo("AGENCY");
+        assertThat(overview.financeSummary().rows()).hasSize(3);
+    }
+
+    /** Team load is for the people who balance it: the owner and the project manager. */
+    @Test
+    void onlyTheOwnerAndTheProjectManagerSeeTeamWorkload() {
+        AuthResponse owner = registerOwner();
+        AuthResponse pm = inviteMember(owner, Role.PROJECT_MANAGER, fullEverywhere());
+        AuthResponse smm = inviteMember(owner, Role.SMM, fullEverywhere());
+        AuthResponse targetolog = inviteMember(owner, Role.TARGETOLOGIST, fullEverywhere());
+
+        assertThat(overviewFor(owner).teamWorkload()).isNotEmpty();
+        assertThat(overviewFor(pm).teamWorkload()).isNotEmpty();
+        assertThat(overviewFor(smm).teamWorkload()).isEmpty();
+        assertThat(overviewFor(targetolog).teamWorkload()).isEmpty();
     }
 }

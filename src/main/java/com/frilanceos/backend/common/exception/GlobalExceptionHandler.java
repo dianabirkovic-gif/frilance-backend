@@ -62,6 +62,15 @@ public class GlobalExceptionHandler {
                 .body(ApiError.of(status.value(), status.getReasonPhrase(), status.getReasonPhrase()));
     }
 
+    /** A file over the multipart limit. Tagged so the UI can say it in its own words. */
+    @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
+    public ResponseEntity<ApiError> handleUploadTooLarge(
+            org.springframework.web.multipart.MaxUploadSizeExceededException ex) {
+        return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE)
+                .body(ApiError.of(HttpStatus.PAYLOAD_TOO_LARGE.value(), "Payload Too Large", "File is too large",
+                        List.of(), "FILE_TOO_LARGE"));
+    }
+
     private static ResponseEntity<ApiError> badRequest(String message) {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                 .body(ApiError.of(HttpStatus.BAD_REQUEST.value(), "Bad Request", message));

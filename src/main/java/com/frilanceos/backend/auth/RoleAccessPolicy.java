@@ -22,6 +22,10 @@ import java.util.Map;
  *   <li>{@link Access#canManageTeam()} — inviting members and editing their
  *       access is the owner's power over the tenant, not a section of the
  *       product that can be handed out.</li>
+ *   <li>{@link Access#canViewTeamWorkload()} — who sees how loaded each member
+ *       is on the Overview: the owner and the project manager, whose job it is
+ *       to balance it. Not a section and not the team roster — a PM still cannot
+ *       invite or edit anyone.</li>
  *   <li>{@link Access#allClients()} — row-level scoping from FR-05's
  *       acceptance criterion ("SMM-спеціаліст бачить у списку лише
  *       прикріплених до нього клієнтів"). Orthogonal to the None/Read/Full
@@ -31,7 +35,8 @@ import java.util.Map;
  */
 public final class RoleAccessPolicy {
 
-    public record Access(boolean ownsTenant, boolean allClients, boolean canManageTeam) {
+    public record Access(boolean ownsTenant, boolean allClients, boolean canManageTeam,
+                         boolean canViewTeamWorkload) {
     }
 
     private static final Map<Role, Access> POLICY = new EnumMap<>(Role.class);
@@ -45,11 +50,12 @@ public final class RoleAccessPolicy {
     private static final Map<Role, MemberAccess> DEFAULT_ACCESS = new EnumMap<>(Role.class);
 
     static {
-        POLICY.put(Role.OWNER, new Access(true, true, true));
-        POLICY.put(Role.PROJECT_MANAGER, new Access(false, true, false));
-        POLICY.put(Role.SMM, new Access(false, false, false));
-        POLICY.put(Role.TARGETOLOGIST, new Access(false, false, false));
-        POLICY.put(Role.FREELANCER, new Access(true, true, false));
+        POLICY.put(Role.OWNER, new Access(true, true, true, true));
+        POLICY.put(Role.PROJECT_MANAGER, new Access(false, true, false, true));
+        POLICY.put(Role.SMM, new Access(false, false, false, false));
+        POLICY.put(Role.TARGETOLOGIST, new Access(false, false, false, false));
+        // A freelancer has no team to load-balance, so there is nothing to show.
+        POLICY.put(Role.FREELANCER, new Access(true, true, false, false));
 
         DEFAULT_ACCESS.put(Role.OWNER, MemberAccess.uniform(AccessLevel.FULL));
         DEFAULT_ACCESS.put(Role.FREELANCER, MemberAccess.uniform(AccessLevel.FULL));

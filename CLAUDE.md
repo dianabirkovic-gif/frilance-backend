@@ -20,11 +20,53 @@ alongside implementing it.
 
 Implemented: FR-01 (freelancer register/login), the Overview dashboard
 screen, FR-05 (clients), FR-02/FR-03's team + per-member access, FR-08
-(content plan) and FR-09 (finance) end-to-end. Every other SRS module has a
-package with a `package-info.java` describing which FRs it owns and that it's
-unbuilt — see `src/main/java/com/frilanceos/backend/{tasks,notifications,
-targets,smmstats,ai,analytics,reports,onboarding}`. Do not invent
+(content plan) and FR-09 (finance) end-to-end, plus the Таргет section's task
+board (`targets`, V19 `target_task`). Every other SRS module has a package with
+a `package-info.java` describing which FRs it owns and that it's unbuilt — see
+`src/main/java/com/frilanceos/backend/{tasks,notifications,smmstats,ai,analytics,
+reports,onboarding}`. Do not invent
 functionality for those beyond what's in the SRS; check the doc first.
+
+The `targets` package is the Таргет section: the task board (`/target/tasks`),
+ad **campaigns** with hand-entered **daily stats** and the **analysis** over them
+(`/target/campaigns`, `/target/analytics`), and **creatives** — images and videos
+(`/target/creatives`). V19 `target_task`, V20 `target_campaign` /
+`target_campaign_stat` / `target_creative`. Everything is gated by the TARGET
+section grant plus `ClientVisibility` (via `TargetScope`), exactly like the content
+plan, and a completed (ARCHIVED) client takes no new task, campaign or creative
+(`CLIENT_COMPLETED`) while existing ones stay editable. No ad-platform API
+integration: the numbers are typed in.
+
+Two rules in this package are easy to break:
+
+- **Ratios come from sums** (`CampaignMetrics`): CTR/CPC/CPL/CPM/ROAS are computed
+  from the period's totals, never averaged from daily ratios, and a ratio whose
+  denominator is zero is `null` ("no figure"), never 0 — a CPL of 0 would read as
+  the best result there is. `reach` summed over days is an upper bound on unique
+  reach, not the unique figure.
+- **Deleting a client is a soft delete** (`ClientTrashService`, owner-only; V21 `client.deleted_at`).
+  `Client` carries `@SQLRestriction("deleted_at IS NULL")`, so a trashed client is invisible to **every**
+  query on the entity — lists, `findById`, `ClientVisibility`, the dashboard — without any caller
+  remembering a condition; and everything that hangs off it (posts, campaigns, creatives, notes…) is
+  simply left in place, hidden because its client is. Never add a query on `client` that bypasses this:
+  the one place that may read deleted clients is `TrashedClient` (same table, no filter), reached only
+  through `ClientTrashService`. Restore clears `deleted_at`. A purge (explicit, «очистити кошик», or the
+  daily `ClientTrashPurger` after `app.trash.retention-days`) does what the database cannot cascade:
+  the stored bytes of files and creatives and the content plan's `post` rows (`post.client_id` has no FK)
+  are removed in code — anything new that hangs off a client without a cascade must be added to
+  `ClientTrashService#purgeOne`. Finance entries are never deleted (`ON DELETE SET NULL`). The purge is
+  one transaction per client, so one failure does not block the rest.
+- **Importing stats is all-or-nothing** (`PUT /target/campaigns/{id}/stats/bulk`,
+  `TargetCampaignService#importStats`): one transaction, the same per-row rules as a
+  single day, the same date twice is a 400 (never "keep the last"), at most 400 rows,
+  and an existing date is replaced — so re-importing a file is idempotent.
+- **Creatives are verified by their bytes** (`CreativeFiles`): the extension
+  picks the type and the leading bytes must prove it, so `innocent.png` over HTML
+  is refused; SVG and anything scriptable is not on the list. Images ≤ 10 MB,
+  video ≤ 100 MB — the multipart ceiling in `application.yml` is 100 MB, and each
+  feature enforces its own smaller bound in code. The Caddyfile has a separate,
+  larger body limit for `/api/v1/target/creatives*`. Deleting a client removes the
+  creative bytes too (`TargetCreativeService#deleteStoredFilesOf`).
 
 A client is staffed by a **set** of members (`client_assignee`, V13) — not
 the single `assignee_id` it replaced. That table is what `ClientVisibility`
@@ -81,6 +123,31 @@ see `../freelance-all/new-requirements.md` #26 before changing any of them.
   paid (#26b), and an unpaid operation past its deadline appears in every
   month's register until it is settled (#26c) — de-duplicated against that
   month's own rows, or it double-counts.
+
+**«Моя зп» is the one place the finance module is row-scoped.** A `PAYOUT`
+can carry `recipient_user_id` (V17), and `GET /finance/my-salary` returns only
+the *caller's* payouts — the member comes from the principal, never a parameter,
+and the endpoint intentionally has no `AccessService` check (the Finance grant
+opens the agency register; this opens one's own line). It has its own narrow DTO
+so register fields can't leak into it. Don't add a member-id parameter to it, and
+keep the recipient resolved inside the tenant. See
+`../freelance-all/new-requirements.md` #27.
+
+**The Overview's agency finance is owner-only.** `DashboardService` gives revenue,
+the finance strip and ledger amounts to `ownsTenant` roles only — not to anyone with
+a Finance grant — and a member's strip is their own pay (`scope: PERSONAL`).
+`MONEY`-tagged ledger lines are dropped for members, since the description is the
+fact. Team workload is `Access#canViewTeamWorkload` (owner + project manager). See
+`../freelance-all/new-requirements.md` #28 before widening any of it.
+
+**The client card: owner-only edit, role-scoped income, shared notes/files.**
+`PUT /clients/{id}` and the status PATCH require `ownsTenant` (not just the Clients
+grant); the deal's terms in `ClientDetailDto` go to the owner only; a member's
+`monthlyRevenue` is their own settled payouts for that client (`revenueScope:
+PERSONAL`). Uploads go through `FileStorage` (random key, never the user's name in a
+path), an extension allow-list that also decides the served content type, and
+attachment-only downloads. See `../freelance-all/new-requirements.md` #30 before
+loosening any of it.
 
 A tax reserve is not an expense and is not subtracted from profit; it is money
 set aside out of profit, which is why it has its own stat card. Витрати is
