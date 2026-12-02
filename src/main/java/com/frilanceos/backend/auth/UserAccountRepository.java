@@ -20,6 +20,10 @@ public interface UserAccountRepository extends JpaRepository<UserAccount, UUID> 
 
     boolean existsByEmail(String email);
 
+    boolean existsByEmailIgnoreCase(String email);
+
+    Optional<UserAccount> findFirstByEmailIgnoreCase(String email);
+
     List<UserAccount> findByAgencyOwnerId(UUID agencyOwnerId);
 
     /**

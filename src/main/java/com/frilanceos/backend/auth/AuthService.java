@@ -8,7 +8,10 @@ import com.frilanceos.backend.auth.dto.RegisterRequest;
 import com.frilanceos.backend.common.exception.ApiException;
 import com.frilanceos.backend.common.security.JwtService;
 import com.frilanceos.backend.common.security.SecurityUser;
+import java.util.Locale;
 import java.util.UUID;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,6 +29,7 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private final AccessService accessService;
+    private final LoginThrottle loginThrottle;
 
     /**
      * A real bcrypt hash of a value nobody knows, compared against whenever
@@ -37,11 +41,12 @@ public class AuthService {
     private final String decoyHash;
 
     public AuthService(UserAccountRepository userAccountRepository, PasswordEncoder passwordEncoder,
-                        JwtService jwtService, AccessService accessService) {
+                        JwtService jwtService, AccessService accessService, LoginThrottle loginThrottle) {
         this.userAccountRepository = userAccountRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
         this.accessService = accessService;
+        this.loginThrottle = loginThrottle;
         this.decoyHash = passwordEncoder.encode(UUID.randomUUID().toString());
     }
 
@@ -59,7 +64,10 @@ public class AuthService {
 
     @Transactional
     public AuthResponse register(RegisterRequest request) {
-        if (userAccountRepository.existsByEmail(request.email())) {
+        // Stored lower-cased, and compared case-insensitively, so "A@x.com" and
+        // "a@x.com" cannot become two accounts.
+        String email = normalize(request.email());
+        if (userAccountRepository.existsByEmailIgnoreCase(email)) {
             throw ApiException.conflict("Email is already registered");
         }
 
@@ -69,13 +77,18 @@ public class AuthService {
         };
 
         UserAccount user = new UserAccount(
-                request.email(),
+                email,
                 passwordEncoder.encode(request.password()),
                 request.fullName(),
                 role,
                 request.workMode(),
                 null);
-        userAccountRepository.save(user);
+        try {
+            userAccountRepository.saveAndFlush(user);
+        } catch (DataIntegrityViolationException raced) {
+            // Two simultaneous registrations passed the check above; the unique index decided.
+            throw ApiException.conflict("Email is already registered");
+        }
 
         return toAuthResponse(user);
     }
@@ -95,12 +108,15 @@ public class AuthService {
      */
     @Transactional(readOnly = true)
     public AuthResponse login(LoginRequest request) {
-        UserAccount user = userAccountRepository.findByEmail(request.email()).orElse(null);
+        requireNotThrottled(request.email());
+        UserAccount user = findAccount(request.email());
 
         if (!verify(request.password(), user != null ? user.getPasswordHash() : null)) {
+            loginThrottle.recordFailure(request.email());
             throw ApiException.unauthorized("Invalid email or password");
         }
 
+        loginThrottle.recordSuccess(request.email());
         return toAuthResponse(user);
     }
 
@@ -129,12 +145,15 @@ public class AuthService {
      */
     @Transactional
     public AuthResponse claimInvite(ClaimInviteRequest request) {
-        UserAccount user = userAccountRepository.findByEmail(request.email()).orElse(null);
+        requireNotThrottled(request.email());
+        UserAccount user = findAccount(request.email());
         boolean claimable = user != null && user.getStatus() == UserStatus.INVITED;
 
         if (!verify(request.token(), claimable ? user.getInviteTokenHash() : null)) {
+            loginThrottle.recordFailure(request.email());
             throw ApiException.badRequest("Invalid or already-used invite");
         }
+        loginThrottle.recordSuccess(request.email());
 
         user.activate(passwordEncoder.encode(request.password()));
 
@@ -152,6 +171,23 @@ public class AuthService {
                 .orElseThrow(() -> ApiException.unauthorized("Account no longer exists"));
         return new CurrentUserResponse(user.getFullName(), user.getRole(),
                 accessService.accessFor(currentUser).levels());
+    }
+
+    private void requireNotThrottled(String email) {
+        if (loginThrottle.isBlocked(email)) {
+            throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "Too many attempts. Try again later.");
+        }
+    }
+
+    /** Exact match first (accounts created before emails were normalized), then case-insensitive. */
+    private UserAccount findAccount(String email) {
+        return userAccountRepository.findByEmail(email)
+                .or(() -> userAccountRepository.findFirstByEmailIgnoreCase(email.trim()))
+                .orElse(null);
+    }
+
+    private static String normalize(String email) {
+        return email.trim().toLowerCase(Locale.ROOT);
     }
 
     private AuthResponse toAuthResponse(UserAccount user) {

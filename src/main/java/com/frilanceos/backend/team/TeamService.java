@@ -90,7 +90,7 @@ public class TeamService {
             throw ApiException.badRequest(
                     "Role must be one of " + INVITABLE_ROLES.stream().map(Role::name).sorted().toList());
         }
-        if (userAccountRepository.existsByEmail(request.email())) {
+        if (userAccountRepository.existsByEmailIgnoreCase(request.email().trim())) {
             throw ApiException.conflict("Email is already registered");
         }
         MemberAccess access = validAccess(request.access());
