@@ -49,6 +49,7 @@ class BillingIntegrationTest {
         registry.add("spring.datasource.url", postgres::getJdbcUrl);
         registry.add("spring.datasource.username", postgres::getUsername);
         registry.add("spring.datasource.password", postgres::getPassword);
+        registry.add("app.billing.free-account-emails", () -> " Owner-Free@Example.com , ");
     }
 
     private static final String HONEST_REVIEW = "Зручно вести контент-план, але хочеться темну тему.";
@@ -164,6 +165,17 @@ class BillingIntegrationTest {
         assertThat(s.plan()).isEqualTo(Plan.AGENCY);
         assertThat(s.status()).isEqualTo(SubscriptionStatus.TRIAL);
         assertThat(s.daysLeft()).isEqualTo(14);
+    }
+
+    @Test
+    void anOwnerOnTheFreeListIsFreeForGoodAndOthersAreNot() {
+        ResponseEntity<AuthResponse> response = restTemplate.postForEntity("/api/v1/auth/register",
+                new RegisterRequest("owner-free@example.com", "password", "Власниця", WorkMode.AGENCY),
+                AuthResponse.class);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+
+        assertThat(subscription(response.getBody().accessToken()).status()).isEqualTo(SubscriptionStatus.FREE);
+        assertThat(subscription(register(WorkMode.AGENCY)).status()).isEqualTo(SubscriptionStatus.TRIAL);
     }
 
     @Test

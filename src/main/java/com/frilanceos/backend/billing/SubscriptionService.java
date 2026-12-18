@@ -53,6 +53,13 @@ public class SubscriptionService {
         return toResponse(findOrStart(tenantId), Instant.now());
     }
 
+    /** Owners on the server's free-account list, and so their whole team, never pay. */
+    private boolean isFree(UUID tenantId) {
+        return !properties.freeAccountEmails().isEmpty() && userAccountRepository.findById(tenantId)
+                .map(owner -> properties.isFreeAccount(owner.getEmail()))
+                .orElse(false);
+    }
+
     /**
      * Stores a review and, if this tenant has not had it yet, grants the
      * review bonus. Any honest review counts, praise or criticism alike, so
@@ -102,7 +109,8 @@ public class SubscriptionService {
     private SubscriptionResponse toResponse(Subscription s, Instant now) {
         Instant until = s.accessUntil();
         long daysLeft = until.isAfter(now) ? (Duration.between(now, until).toHours() + 23) / 24 : 0;
-        return new SubscriptionResponse(s.getPlan(), properties.priceFor(s.getPlan()), s.statusAt(now),
+        SubscriptionStatus status = isFree(s.getOwnerId()) ? SubscriptionStatus.FREE : s.statusAt(now);
+        return new SubscriptionResponse(s.getPlan(), properties.priceFor(s.getPlan()), status,
                 s.getTrialEndsAt(), s.getPaidUntil(), until, daysLeft, s.reviewBonusAvailable(),
                 properties.reviewBonusDays());
     }

@@ -51,6 +51,9 @@ app:
     agency-price-uah: ${BILLING_AGENCY_PRICE_UAH:699}
     trial-days: ${BILLING_TRIAL_DAYS:14}
     review-bonus-days: ${BILLING_REVIEW_BONUS_DAYS:14}
+    # Owners whose account (and so their whole team) is free for good, comma-separated
+    # emails, e.g. the site owner's own account. Set on the server only.
+    free-account-emails: ${BILLING_FREE_ACCOUNT_EMAILS:}
   trash:
     # How long a deleted client stays recoverable. After this the daily purge deletes it for good
     # (and its files from disk); until then «Відновити» brings it back exactly as it was.

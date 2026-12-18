@@ -7,5 +7,7 @@ public enum SubscriptionStatus {
     /** Paid for the current period. */
     ACTIVE,
     /** Neither trial nor a paid period covers today. */
-    EXPIRED
+    EXPIRED,
+    /** Free for good: the owner is on the server's free-account list. */
+    FREE
 }
