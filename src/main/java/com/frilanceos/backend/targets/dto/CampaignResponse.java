@@ -23,7 +23,13 @@ public final class CampaignResponse {
             BigDecimal cpc,
             BigDecimal cpl,
             BigDecimal cpm,
-            BigDecimal roas
+            BigDecimal roas,
+            long sales,
+            BigDecimal costPerSale,
+            /** Sales per 100 leads, %. */
+            BigDecimal leadToSale,
+            /** Revenue minus spend; null when no revenue is known. */
+            BigDecimal profit
     ) {
     }
 
@@ -54,11 +60,15 @@ public final class CampaignResponse {
     public record StatRowDto(String id, LocalDate date, MetricsDto metrics) {
     }
 
+    /** Sales and revenue the client reported for one period. */
+    public record ResultRowDto(String id, LocalDate periodFrom, LocalDate periodTo, long sales, BigDecimal revenue) {
+    }
+
     /** What an import did: new days added, existing days replaced. */
     public record StatImportResultDto(int created, int updated) {
     }
 
-    public record CampaignStatsDto(CampaignDto campaign, List<StatRowDto> rows) {
+    public record CampaignStatsDto(CampaignDto campaign, List<StatRowDto> rows, List<ResultRowDto> results) {
     }
 
     public record CampaignAnalyticsDto(

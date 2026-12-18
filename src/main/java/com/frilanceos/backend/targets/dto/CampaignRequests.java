@@ -56,6 +56,24 @@ public final class CampaignRequests {
     ) {
     }
 
+    /**
+     * Sales from a file (a shop's or CRM's export), usually one row per day. All or nothing;
+     * a row whose period matches an existing one replaces it, so the same file can be loaded twice.
+     */
+    public record BulkCampaignResultsRequest(
+            @NotEmpty @Size(max = MAX_IMPORT_ROWS) List<@Valid @NotNull CampaignResultRequest> rows
+    ) {
+    }
+
+    /** Sales and revenue over a period: a day, a week or a month. Both dates are inclusive. */
+    public record CampaignResultRequest(
+            @NotNull LocalDate periodFrom,
+            @NotNull LocalDate periodTo,
+            @NotNull @PositiveOrZero Long sales,
+            @NotNull @PositiveOrZero BigDecimal revenue
+    ) {
+    }
+
     /** A bit over a year of daily rows. */
     public static final int MAX_IMPORT_ROWS = 400;
 }

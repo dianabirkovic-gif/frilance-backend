@@ -8,8 +8,10 @@ import com.frilanceos.backend.clients.Client;
 import com.frilanceos.backend.common.exception.ApiException;
 import com.frilanceos.backend.common.security.SecurityUser;
 import com.frilanceos.backend.common.tenant.TenantContext;
+import com.frilanceos.backend.targets.dto.CampaignRequests.BulkCampaignResultsRequest;
 import com.frilanceos.backend.targets.dto.CampaignRequests.BulkCampaignStatsRequest;
 import com.frilanceos.backend.targets.dto.CampaignRequests.CampaignRequest;
+import com.frilanceos.backend.targets.dto.CampaignRequests.CampaignResultRequest;
 import com.frilanceos.backend.targets.dto.CampaignRequests.CampaignStatRequest;
 import com.frilanceos.backend.targets.dto.CampaignResponse.AnalyticsDto;
 import com.frilanceos.backend.targets.dto.CampaignResponse.CampaignAnalyticsDto;
@@ -19,14 +21,17 @@ import com.frilanceos.backend.targets.dto.CampaignResponse.CampaignStatsDto;
 import com.frilanceos.backend.targets.dto.CampaignResponse.DailyAnalyticsDto;
 import com.frilanceos.backend.targets.dto.CampaignResponse.MetricsDto;
 import com.frilanceos.backend.targets.dto.CampaignResponse.PlatformAnalyticsDto;
+import com.frilanceos.backend.targets.dto.CampaignResponse.ResultRowDto;
 import com.frilanceos.backend.targets.dto.CampaignResponse.StatImportResultDto;
 import com.frilanceos.backend.targets.dto.CampaignResponse.StatRowDto;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -50,6 +55,7 @@ public class TargetCampaignService {
     static final String COMPLETED_CLIENT_CODE = TargetService.COMPLETED_CLIENT_CODE;
     static final String INVALID_STAT_CODE = "INVALID_CAMPAIGN_STAT";
     static final String INVALID_PERIOD_CODE = "INVALID_CAMPAIGN_PERIOD";
+    static final String INVALID_RESULT_CODE = "INVALID_CAMPAIGN_RESULT";
 
     /** The analysis window is bounded so one request cannot ask for years of daily rows. */
     static final int MAX_ANALYSIS_DAYS = 366;
@@ -57,15 +63,18 @@ public class TargetCampaignService {
 
     private final TargetCampaignRepository campaignRepository;
     private final TargetCampaignStatRepository statRepository;
+    private final TargetCampaignResultRepository resultRepository;
     private final TargetScope scope;
     private final AccessService accessService;
     private final UserAccountRepository userAccountRepository;
 
     public TargetCampaignService(TargetCampaignRepository campaignRepository,
-                                 TargetCampaignStatRepository statRepository, TargetScope scope,
+                                 TargetCampaignStatRepository statRepository,
+                                 TargetCampaignResultRepository resultRepository, TargetScope scope,
                                  AccessService accessService, UserAccountRepository userAccountRepository) {
         this.campaignRepository = campaignRepository;
         this.statRepository = statRepository;
+        this.resultRepository = resultRepository;
         this.scope = scope;
         this.accessService = accessService;
         this.userAccountRepository = userAccountRepository;
@@ -83,6 +92,7 @@ public class TargetCampaignService {
                 ? List.of()
                 : campaignRepository.findByOwnerIdAndClientIdIn(TenantContext.currentTenantId(), clientIds);
         Map<UUID, List<TargetCampaignStat>> stats = statsByCampaign(campaigns);
+        Map<UUID, List<TargetCampaignResult>> results = resultsByCampaign(campaigns);
 
         return new CampaignListDto(
                 clientId != null ? clientId.toString() : null,
@@ -90,7 +100,8 @@ public class TargetCampaignService {
                 campaigns.stream()
                         .sorted(Comparator.comparing(TargetCampaign::getStartDate).reversed()
                                 .thenComparing(TargetCampaign::getName))
-                        .map(campaign -> toDto(campaign, stats.getOrDefault(campaign.getId(), List.of())))
+                        .map(campaign -> toDto(campaign, stats.getOrDefault(campaign.getId(), List.of()),
+                                results.getOrDefault(campaign.getId(), List.of())))
                         .toList());
     }
 
@@ -110,7 +121,7 @@ public class TargetCampaignService {
                 request.startDate(), request.endDate(), request.budget(),
                 currentUser.getUserId(), authorNameOf(currentUser));
         campaignRepository.save(campaign);
-        return toDto(campaign, List.of());
+        return toDto(campaign, List.of(), List.of());
     }
 
     @Transactional
@@ -125,8 +136,10 @@ public class TargetCampaignService {
         campaign.update(client.getId(), client.getName(), request.name().trim(), request.platform(),
                 request.status() != null ? request.status() : campaign.getStatus(),
                 request.startDate(), request.endDate(), request.budget());
-        return toDto(campaign, statRepository.findByOwnerIdAndCampaignIdOrderByStatDateDesc(
-                campaign.getOwnerId(), campaign.getId()));
+        return toDto(campaign,
+                statRepository.findByOwnerIdAndCampaignIdOrderByStatDateDesc(campaign.getOwnerId(), campaign.getId()),
+                resultRepository.findByOwnerIdAndCampaignIdOrderByPeriodToDesc(campaign.getOwnerId(),
+                        campaign.getId()));
     }
 
     @Transactional
@@ -143,9 +156,12 @@ public class TargetCampaignService {
         TargetCampaign campaign = findVisibleOrThrow(currentUser, campaignId);
         List<TargetCampaignStat> rows = statRepository.findByOwnerIdAndCampaignIdOrderByStatDateDesc(
                 campaign.getOwnerId(), campaign.getId());
-        return new CampaignStatsDto(toDto(campaign, rows),
+        List<TargetCampaignResult> results = resultRepository.findByOwnerIdAndCampaignIdOrderByPeriodToDesc(
+                campaign.getOwnerId(), campaign.getId());
+        return new CampaignStatsDto(toDto(campaign, rows, results),
                 rows.stream().map(row -> new StatRowDto(row.getId().toString(), row.getStatDate(),
-                        toMetrics(CampaignMetrics.of(List.of(row))))).toList());
+                        toMetrics(CampaignMetrics.of(List.of(row))))).toList(),
+                results.stream().map(TargetCampaignService::toResultDto).toList());
     }
 
     /** Creates the day's row, or replaces it when that date already has one. */
@@ -235,6 +251,95 @@ public class TargetCampaignService {
         statRepository.delete(stat);
     }
 
+    // ---- Period results: sales and revenue -----------------------------------
+
+    @Transactional
+    public ResultRowDto createResult(SecurityUser currentUser, UUID campaignId, CampaignResultRequest request) {
+        accessService.requireEdit(currentUser, AppSection.TARGET);
+        TargetCampaign campaign = findVisibleOrThrow(currentUser, campaignId);
+        requireResultPeriod(request);
+        TargetCampaignResult result = resultRepository.save(new TargetCampaignResult(campaign.getOwnerId(),
+                campaign.getId(), request.periodFrom(), request.periodTo(), request.sales(), request.revenue()));
+        return toResultDto(result);
+    }
+
+    @Transactional
+    public ResultRowDto updateResult(SecurityUser currentUser, UUID campaignId, UUID resultId,
+                                     CampaignResultRequest request) {
+        accessService.requireEdit(currentUser, AppSection.TARGET);
+        TargetCampaignResult result = findResultOrThrow(currentUser, campaignId, resultId);
+        requireResultPeriod(request);
+        result.update(request.periodFrom(), request.periodTo(), request.sales(), request.revenue());
+        return toResultDto(result);
+    }
+
+    /**
+     * Many periods at once, from a sales file. All or nothing; a period that already has a
+     * row (same first and last day) is replaced, so loading the same file twice adds nothing.
+     */
+    @Transactional
+    public StatImportResultDto importResults(SecurityUser currentUser, UUID campaignId,
+                                             BulkCampaignResultsRequest request) {
+        accessService.requireEdit(currentUser, AppSection.TARGET);
+        TargetCampaign campaign = findVisibleOrThrow(currentUser, campaignId);
+
+        Set<String> seen = new HashSet<>();
+        for (CampaignResultRequest row : request.rows()) {
+            requireResultPeriod(row);
+            if (!seen.add(row.periodFrom() + "/" + row.periodTo())) {
+                throw ApiException.badRequest("The same period appears more than once: " + row.periodFrom()
+                        + " – " + row.periodTo()).withCode(INVALID_RESULT_CODE);
+            }
+        }
+
+        Map<String, TargetCampaignResult> existing = new HashMap<>();
+        for (TargetCampaignResult result : resultRepository.findByOwnerIdAndCampaignIdOrderByPeriodToDesc(
+                campaign.getOwnerId(), campaign.getId())) {
+            existing.putIfAbsent(result.getPeriodFrom() + "/" + result.getPeriodTo(), result);
+        }
+
+        int created = 0;
+        int updated = 0;
+        for (CampaignResultRequest row : request.rows()) {
+            TargetCampaignResult current = existing.get(row.periodFrom() + "/" + row.periodTo());
+            if (current == null) {
+                resultRepository.save(new TargetCampaignResult(campaign.getOwnerId(), campaign.getId(),
+                        row.periodFrom(), row.periodTo(), row.sales(), row.revenue()));
+                created++;
+            } else {
+                current.update(row.periodFrom(), row.periodTo(), row.sales(), row.revenue());
+                updated++;
+            }
+        }
+        return new StatImportResultDto(created, updated);
+    }
+
+    @Transactional
+    public void deleteResult(SecurityUser currentUser, UUID campaignId, UUID resultId) {
+        accessService.requireEdit(currentUser, AppSection.TARGET);
+        resultRepository.delete(findResultOrThrow(currentUser, campaignId, resultId));
+    }
+
+    private TargetCampaignResult findResultOrThrow(SecurityUser currentUser, UUID campaignId, UUID resultId) {
+        TargetCampaign campaign = findVisibleOrThrow(currentUser, campaignId);
+        return resultRepository.findByOwnerIdAndCampaignIdAndId(campaign.getOwnerId(), campaign.getId(), resultId)
+                .orElseThrow(() -> ApiException.notFound("Result not found"));
+    }
+
+    /** A period runs forward and covers at most the analysis window, so it can always be shown whole. */
+    private static void requireResultPeriod(CampaignResultRequest request) {
+        if (request.periodTo().isBefore(request.periodFrom())
+                || ChronoUnit.DAYS.between(request.periodFrom(), request.periodTo()) >= MAX_ANALYSIS_DAYS) {
+            throw ApiException.badRequest("The period must run forward and be at most " + MAX_ANALYSIS_DAYS
+                    + " days").withCode(INVALID_RESULT_CODE);
+        }
+    }
+
+    private static ResultRowDto toResultDto(TargetCampaignResult result) {
+        return new ResultRowDto(result.getId().toString(), result.getPeriodFrom(), result.getPeriodTo(),
+                result.getSales(), result.getRevenue());
+    }
+
     // ---- Analysis ----------------------------------------------------------
 
     /**
@@ -266,40 +371,60 @@ public class TargetCampaignService {
                 : statRepository.findByOwnerIdAndCampaignIdInAndStatDateBetween(
                         tenantId, campaignById.keySet(), start, end);
 
-        Map<UUID, List<TargetCampaignStat>> byCampaign = stats.stream()
-                .collect(Collectors.groupingBy(TargetCampaignStat::getCampaignId));
-        Map<CampaignPlatform, List<TargetCampaignStat>> byPlatform = new EnumMap<>(CampaignPlatform.class);
+        // A period result counts on the day its period ends.
+        List<TargetCampaignResult> results = campaigns.isEmpty()
+                ? List.of()
+                : resultRepository.findByOwnerIdAndCampaignIdInAndPeriodToBetween(
+                        tenantId, campaignById.keySet(), start, end);
+
+        Map<UUID, Slice> byCampaign = new java.util.LinkedHashMap<>();
+        Map<CampaignPlatform, Slice> byPlatform = new EnumMap<>(CampaignPlatform.class);
+        Map<LocalDate, Slice> byDay = new TreeMap<>();
         for (TargetCampaignStat stat : stats) {
-            byPlatform.computeIfAbsent(campaignById.get(stat.getCampaignId()).getPlatform(), k -> new java.util.ArrayList<>())
-                    .add(stat);
+            CampaignPlatform platform = campaignById.get(stat.getCampaignId()).getPlatform();
+            byCampaign.computeIfAbsent(stat.getCampaignId(), k -> new Slice()).stats.add(stat);
+            byPlatform.computeIfAbsent(platform, k -> new Slice()).stats.add(stat);
+            byDay.computeIfAbsent(stat.getStatDate(), k -> new Slice()).stats.add(stat);
         }
-        Map<LocalDate, List<TargetCampaignStat>> byDay = new TreeMap<>(stats.stream()
-                .collect(Collectors.groupingBy(TargetCampaignStat::getStatDate)));
+        for (TargetCampaignResult result : results) {
+            CampaignPlatform platform = campaignById.get(result.getCampaignId()).getPlatform();
+            byCampaign.computeIfAbsent(result.getCampaignId(), k -> new Slice()).results.add(result);
+            byPlatform.computeIfAbsent(platform, k -> new Slice()).results.add(result);
+            byDay.computeIfAbsent(result.getPeriodTo(), k -> new Slice()).results.add(result);
+        }
 
         return new AnalyticsDto(
                 clientId != null ? clientId.toString() : null,
                 start,
                 end,
                 scope.picker(clients),
-                toMetrics(CampaignMetrics.of(stats)),
+                toMetrics(CampaignMetrics.of(stats, results)),
                 byCampaign.entrySet().stream()
                         .map(entry -> {
                             TargetCampaign campaign = campaignById.get(entry.getKey());
                             return new CampaignAnalyticsDto(campaign.getId().toString(), campaign.getName(),
                                     campaign.getClientName(), campaign.getPlatform().name(),
-                                    toMetrics(CampaignMetrics.of(entry.getValue())));
+                                    entry.getValue().metrics());
                         })
                         .sorted(Comparator.comparing((CampaignAnalyticsDto row) -> row.metrics().spend()).reversed()
                                 .thenComparing(CampaignAnalyticsDto::name))
                         .toList(),
                 byPlatform.entrySet().stream()
-                        .map(entry -> new PlatformAnalyticsDto(entry.getKey().name(),
-                                toMetrics(CampaignMetrics.of(entry.getValue()))))
+                        .map(entry -> new PlatformAnalyticsDto(entry.getKey().name(), entry.getValue().metrics()))
                         .toList(),
                 byDay.entrySet().stream()
-                        .map(entry -> new DailyAnalyticsDto(entry.getKey(),
-                                toMetrics(CampaignMetrics.of(entry.getValue()))))
+                        .map(entry -> new DailyAnalyticsDto(entry.getKey(), entry.getValue().metrics()))
                         .toList());
+    }
+
+    /** The daily rows and the period results that fall into one group of the analysis. */
+    private static final class Slice {
+        private final List<TargetCampaignStat> stats = new ArrayList<>();
+        private final List<TargetCampaignResult> results = new ArrayList<>();
+
+        private MetricsDto metrics() {
+            return toMetrics(CampaignMetrics.of(stats, results));
+        }
     }
 
     // ---- Shared ------------------------------------------------------------
@@ -327,6 +452,16 @@ public class TargetCampaignService {
                 .collect(Collectors.groupingBy(TargetCampaignStat::getCampaignId));
     }
 
+    private Map<UUID, List<TargetCampaignResult>> resultsByCampaign(Collection<TargetCampaign> campaigns) {
+        if (campaigns.isEmpty()) {
+            return Map.of();
+        }
+        return resultRepository.findByOwnerIdAndCampaignIdIn(TenantContext.currentTenantId(),
+                        campaigns.stream().map(TargetCampaign::getId).toList())
+                .stream()
+                .collect(Collectors.groupingBy(TargetCampaignResult::getCampaignId));
+    }
+
     private static void requirePeriod(LocalDate start, LocalDate end) {
         if (end != null && end.isBefore(start)) {
             throw ApiException.badRequest("End date cannot be before the start date")
@@ -340,7 +475,8 @@ public class TargetCampaignService {
                 .orElse(null);
     }
 
-    private static CampaignDto toDto(TargetCampaign campaign, List<TargetCampaignStat> stats) {
+    private static CampaignDto toDto(TargetCampaign campaign, List<TargetCampaignStat> stats,
+                                     List<TargetCampaignResult> results) {
         return new CampaignDto(
                 campaign.getId().toString(),
                 campaign.getClientId().toString(),
@@ -351,12 +487,13 @@ public class TargetCampaignService {
                 campaign.getStartDate(),
                 campaign.getEndDate(),
                 campaign.getBudget(),
-                toMetrics(CampaignMetrics.of(stats)),
+                toMetrics(CampaignMetrics.of(stats, results)),
                 stats.size());
     }
 
     private static MetricsDto toMetrics(CampaignMetrics m) {
         return new MetricsDto(m.spend(), m.impressions(), m.reach(), m.clicks(), m.leads(), m.revenue(),
-                m.ctr(), m.cpc(), m.cpl(), m.cpm(), m.roas());
+                m.ctr(), m.cpc(), m.cpl(), m.cpm(), m.roas(), m.sales(), m.costPerSale(), m.leadToSale(),
+                m.profit());
     }
 }

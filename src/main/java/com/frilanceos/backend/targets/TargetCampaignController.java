@@ -1,13 +1,16 @@
 package com.frilanceos.backend.targets;
 
 import com.frilanceos.backend.common.security.SecurityUser;
+import com.frilanceos.backend.targets.dto.CampaignRequests.BulkCampaignResultsRequest;
 import com.frilanceos.backend.targets.dto.CampaignRequests.BulkCampaignStatsRequest;
 import com.frilanceos.backend.targets.dto.CampaignRequests.CampaignRequest;
+import com.frilanceos.backend.targets.dto.CampaignRequests.CampaignResultRequest;
 import com.frilanceos.backend.targets.dto.CampaignRequests.CampaignStatRequest;
 import com.frilanceos.backend.targets.dto.CampaignResponse.AnalyticsDto;
 import com.frilanceos.backend.targets.dto.CampaignResponse.CampaignDto;
 import com.frilanceos.backend.targets.dto.CampaignResponse.CampaignListDto;
 import com.frilanceos.backend.targets.dto.CampaignResponse.CampaignStatsDto;
+import com.frilanceos.backend.targets.dto.CampaignResponse.ResultRowDto;
 import com.frilanceos.backend.targets.dto.CampaignResponse.StatImportResultDto;
 import com.frilanceos.backend.targets.dto.CampaignResponse.StatRowDto;
 import jakarta.validation.Valid;
@@ -86,6 +89,36 @@ public class TargetCampaignController {
     public ResponseEntity<Void> deleteStat(@AuthenticationPrincipal SecurityUser currentUser,
                                            @PathVariable UUID id, @PathVariable UUID statId) {
         service.deleteStat(currentUser, id, statId);
+        return ResponseEntity.noContent().build();
+    }
+
+    /** Sales from a shop's or CRM's export file: many periods, all or nothing; the same period is replaced. */
+    @PutMapping("/campaigns/{id}/results/bulk")
+    public ResponseEntity<StatImportResultDto> importResults(@AuthenticationPrincipal SecurityUser currentUser,
+                                                             @PathVariable UUID id,
+                                                             @Valid @RequestBody BulkCampaignResultsRequest request) {
+        return ResponseEntity.ok(service.importResults(currentUser, id, request));
+    }
+
+    /** Sales and revenue the client reported for a period (a day, a week, a month). */
+    @PostMapping("/campaigns/{id}/results")
+    public ResponseEntity<ResultRowDto> createResult(@AuthenticationPrincipal SecurityUser currentUser,
+                                                     @PathVariable UUID id,
+                                                     @Valid @RequestBody CampaignResultRequest request) {
+        return ResponseEntity.ok(service.createResult(currentUser, id, request));
+    }
+
+    @PutMapping("/campaigns/{id}/results/{resultId}")
+    public ResponseEntity<ResultRowDto> updateResult(@AuthenticationPrincipal SecurityUser currentUser,
+                                                     @PathVariable UUID id, @PathVariable UUID resultId,
+                                                     @Valid @RequestBody CampaignResultRequest request) {
+        return ResponseEntity.ok(service.updateResult(currentUser, id, resultId, request));
+    }
+
+    @DeleteMapping("/campaigns/{id}/results/{resultId}")
+    public ResponseEntity<Void> deleteResult(@AuthenticationPrincipal SecurityUser currentUser,
+                                             @PathVariable UUID id, @PathVariable UUID resultId) {
+        service.deleteResult(currentUser, id, resultId);
         return ResponseEntity.noContent().build();
     }
 

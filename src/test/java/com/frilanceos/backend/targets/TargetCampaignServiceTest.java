@@ -48,6 +48,8 @@ class TargetCampaignServiceTest {
     @Mock
     private TargetCampaignStatRepository statRepository;
     @Mock
+    private TargetCampaignResultRepository resultRepository;
+    @Mock
     private ClientRepository clientRepository;
     @Mock
     private ClientAssigneeRepository clientAssigneeRepository;
@@ -63,7 +65,7 @@ class TargetCampaignServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new TargetCampaignService(campaignRepository, statRepository,
+        service = new TargetCampaignService(campaignRepository, statRepository, resultRepository,
                 new TargetScope(new ClientVisibility(clientRepository, clientAssigneeRepository)), accessService,
                 userAccountRepository);
         TenantContext.set(tenantId, tenantId);
@@ -197,6 +199,81 @@ class TargetCampaignServiceTest {
         assertThat(result.byPlatform()).hasSize(2);
         assertThat(result.daily()).hasSize(1);
         assertThat(result.daily().get(0).metrics().leads()).isEqualTo(12);
+    }
+
+    @Test
+    void analyticsCountsAPeriodResultOnTheDayItsPeriodEnds() {
+        Client client = client(ClientStatus.ACTIVE);
+        when(clientRepository.findByOwnerId(tenantId)).thenReturn(List.of(client));
+        TargetCampaign meta = campaignOn(client, CampaignPlatform.META);
+        when(campaignRepository.findByOwnerIdAndClientIdIn(any(), any())).thenReturn(List.of(meta));
+        LocalDate day = LocalDate.now();
+        when(statRepository.findByOwnerIdAndCampaignIdInAndStatDateBetween(any(), any(), any(), any()))
+                .thenReturn(List.of(new TargetCampaignStat(tenantId, meta.getId(), day.minusDays(3),
+                        new BigDecimal("1000"), 10_000, 8_000, 200, 20, BigDecimal.ZERO)));
+        when(resultRepository.findByOwnerIdAndCampaignIdInAndPeriodToBetween(any(), any(), any(), any()))
+                .thenReturn(List.of(new TargetCampaignResult(tenantId, meta.getId(), day.minusDays(6), day, 5,
+                        new BigDecimal("4000"))));
+
+        AnalyticsDto result = service.analytics(owner, null, day.minusDays(6), day);
+
+        assertThat(result.totals().sales()).isEqualTo(5);
+        assertThat(result.totals().profit()).isEqualByComparingTo("3000");
+        assertThat(result.byCampaign()).singleElement().satisfies(row -> assertThat(row.metrics().sales()).isEqualTo(5));
+        assertThat(result.daily()).extracting(row -> row.date()).containsExactly(day.minusDays(3), day);
+    }
+
+    @Test
+    void aResultPeriodMustRunForward() {
+        Client client = visibleClient(ClientStatus.ACTIVE);
+        TargetCampaign meta = campaignOn(client, CampaignPlatform.META);
+        when(campaignRepository.findById(meta.getId())).thenReturn(Optional.of(meta));
+        LocalDate day = LocalDate.now();
+
+        assertThatThrownBy(() -> service.createResult(owner, meta.getId(),
+                new com.frilanceos.backend.targets.dto.CampaignRequests.CampaignResultRequest(
+                        day, day.minusDays(1), 1L, BigDecimal.TEN)))
+                .satisfies(t -> assertThat(thrown(t).getCode()).isEqualTo(TargetCampaignService.INVALID_RESULT_CODE));
+        verify(resultRepository, never()).save(any());
+    }
+
+    @Test
+    void aSalesFileReplacesADayItAlreadyHasAndAddsTheRest() {
+        Client client = visibleClient(ClientStatus.ACTIVE);
+        TargetCampaign meta = campaignOn(client, CampaignPlatform.META);
+        when(campaignRepository.findById(meta.getId())).thenReturn(Optional.of(meta));
+        LocalDate day = LocalDate.now();
+        TargetCampaignResult known = new TargetCampaignResult(meta.getOwnerId(), meta.getId(), day, day, 3L,
+                new BigDecimal("900"));
+        when(resultRepository.findByOwnerIdAndCampaignIdOrderByPeriodToDesc(meta.getOwnerId(), meta.getId()))
+                .thenReturn(List.of(known));
+
+        var result = service.importResults(owner, meta.getId(),
+                new com.frilanceos.backend.targets.dto.CampaignRequests.BulkCampaignResultsRequest(List.of(
+                        new com.frilanceos.backend.targets.dto.CampaignRequests.CampaignResultRequest(
+                                day, day, 95L, new BigDecimal("28500")),
+                        new com.frilanceos.backend.targets.dto.CampaignRequests.CampaignResultRequest(
+                                day.minusDays(1), day.minusDays(1), 100L, new BigDecimal("30000")))));
+
+        assertThat(result.created()).isEqualTo(1);
+        assertThat(result.updated()).isEqualTo(1);
+        assertThat(known.getSales()).isEqualTo(95L);
+        verify(resultRepository).save(any(TargetCampaignResult.class));
+    }
+
+    @Test
+    void aSalesFileWithTheSameDayTwiceIsRefused() {
+        Client client = visibleClient(ClientStatus.ACTIVE);
+        TargetCampaign meta = campaignOn(client, CampaignPlatform.META);
+        when(campaignRepository.findById(meta.getId())).thenReturn(Optional.of(meta));
+        LocalDate day = LocalDate.now();
+        var row = new com.frilanceos.backend.targets.dto.CampaignRequests.CampaignResultRequest(
+                day, day, 1L, BigDecimal.TEN);
+
+        assertThatThrownBy(() -> service.importResults(owner, meta.getId(),
+                new com.frilanceos.backend.targets.dto.CampaignRequests.BulkCampaignResultsRequest(List.of(row, row))))
+                .satisfies(t -> assertThat(thrown(t).getCode()).isEqualTo(TargetCampaignService.INVALID_RESULT_CODE));
+        verify(resultRepository, never()).save(any());
     }
 
     @Test

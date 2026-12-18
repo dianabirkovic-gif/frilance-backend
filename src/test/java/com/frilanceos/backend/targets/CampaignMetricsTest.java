@@ -60,4 +60,29 @@ class CampaignMetricsTest {
         assertThat(m.ctr()).isNull();
         assertThat(m.cpm()).isNull();
     }
+
+    /** Sales come from the period results; revenue adds both sources. */
+    @Test
+    void salesAndPaybackComeFromThePeriodResults() {
+        TargetCampaignResult week = new TargetCampaignResult(UUID.randomUUID(), UUID.randomUUID(),
+                LocalDate.now().minusDays(6), LocalDate.now(), 4, new BigDecimal("3500.00"));
+
+        CampaignMetrics m = CampaignMetrics.of(List.of(day("1000.00", 10_000, 8_000, 200, 20, "0")), List.of(week));
+
+        assertThat(m.sales()).isEqualTo(4);
+        assertThat(m.costPerSale()).isEqualByComparingTo("250.00"); // 1000 / 4
+        assertThat(m.leadToSale()).isEqualByComparingTo("20.00");   // 4 of 20 leads
+        assertThat(m.roas()).isEqualByComparingTo("3.50");
+        assertThat(m.profit()).isEqualByComparingTo("2500.00");
+    }
+
+    /** Without any revenue «no payback» would be a guess, so the profit is no figure. */
+    @Test
+    void noRevenueMeansNoProfitFigure() {
+        CampaignMetrics m = CampaignMetrics.of(List.of(day("500.00", 1_000, 900, 10, 5, "0")));
+
+        assertThat(m.profit()).isNull();
+        assertThat(m.costPerSale()).isNull();
+        assertThat(m.leadToSale()).isNull();
+    }
 }
