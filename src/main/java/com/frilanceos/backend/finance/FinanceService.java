@@ -2,6 +2,7 @@ package com.frilanceos.backend.finance;
 
 import com.frilanceos.backend.auth.AccessService;
 import com.frilanceos.backend.auth.AppSection;
+import com.frilanceos.backend.auth.Role;
 import com.frilanceos.backend.auth.UserAccount;
 import com.frilanceos.backend.auth.UserAccountRepository;
 import com.frilanceos.backend.auth.UserStatus;
@@ -197,6 +198,7 @@ public class FinanceService {
     @Transactional
     public FinanceEntryDto createEntry(SecurityUser currentUser, CreateFinanceEntryRequest request) {
         accessService.requireEdit(currentUser, AppSection.FINANCE);
+        requireTeamForPayout(currentUser, request.type(), null);
         Client client = resolveClient(currentUser, request.clientId());
         requireDueAfterIssue(request.entryDate(), request.dueDate());
         UserAccount recipient = resolveRecipient(request.type(), request.recipientUserId());
@@ -225,6 +227,7 @@ public class FinanceService {
     public FinanceEntryDto updateEntry(SecurityUser currentUser, UUID entryId, UpdateFinanceEntryRequest request) {
         accessService.requireEdit(currentUser, AppSection.FINANCE);
         FinanceEntry entry = findOrThrow(entryId);
+        requireTeamForPayout(currentUser, request.type(), entry.getType());
         // Re-resolved rather than trusted, the same reason updatePost does it:
         // an id the member cannot see must not become the client an operation
         // is filed against.
@@ -427,6 +430,20 @@ public class FinanceService {
         return userAccountRepository
                 .findByIdAndAgencyOwnerId(recipientUserId, TenantContext.currentTenantId())
                 .orElseThrow(() -> ApiException.notFound("Team member not found"));
+    }
+
+    /**
+     * A freelancer works alone, so «Виплата команді» is not theirs to file: the
+     * type is hidden in their cabinet and refused here. An operation that is
+     * already a payout keeps its type on edit, so nothing filed before this
+     * rule becomes uneditable.
+     */
+    private static void requireTeamForPayout(SecurityUser currentUser, FinanceEntryType type,
+                                             FinanceEntryType currentType) {
+        if (type == FinanceEntryType.PAYOUT && currentType != FinanceEntryType.PAYOUT
+                && currentUser.getRole() == Role.FREELANCER) {
+            throw ApiException.badRequest("A freelancer has no team to pay out to");
+        }
     }
 
     /** The register's «Отримувач» for a payout to a member is their name; free text otherwise. */

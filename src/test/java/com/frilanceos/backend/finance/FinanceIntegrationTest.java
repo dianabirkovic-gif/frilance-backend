@@ -213,6 +213,28 @@ class FinanceIntegrationTest {
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
     }
 
+    /** A freelancer has no team: «Виплата команді» is refused, an ordinary expense is not. */
+    @Test
+    void aFreelancerCannotFileAPayout() {
+        AuthResponse freelancer = restTemplate.postForObject(url("/api/v1/auth/register"),
+                new RegisterRequest("solo-" + UUID.randomUUID() + "@example.com", "password123", "Соло",
+                        WorkMode.FREELANCER), AuthResponse.class);
+
+        ResponseEntity<String> payout = restTemplate.exchange(url("/api/v1/finance/entries"), HttpMethod.POST,
+                new HttpEntity<>(new CreateFinanceEntryRequest(FinanceEntryType.PAYOUT, new BigDecimal("1000"),
+                        LocalDate.now(), "Зарплата", null, null, null, PaymentStatus.PAID,
+                        PaymentMethod.BANK_TRANSFER, null, null, null), bearer(freelancer.accessToken())),
+                String.class);
+        assertThat(payout.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+
+        ResponseEntity<String> expense = restTemplate.exchange(url("/api/v1/finance/entries"), HttpMethod.POST,
+                new HttpEntity<>(new CreateFinanceEntryRequest(FinanceEntryType.EXPENSE, new BigDecimal("3400"),
+                        LocalDate.now(), "Meta Ads", null, null, null, null,
+                        PaymentMethod.AGENCY_CARD, null, null, null), bearer(freelancer.accessToken())),
+                String.class);
+        assertThat(expense.getStatusCode()).isEqualTo(HttpStatus.OK);
+    }
+
     /** Every field V15 added survives the round trip through Postgres. */
     @Test
     void anInvoiceRoundTripsWithItsClientDatesAndNumber() {
