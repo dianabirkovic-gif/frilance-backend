@@ -33,12 +33,15 @@ public final class CampaignRequests {
             /** A funnel from the library, by its id; null for none. */
             @Pattern(regexp = "^[a-z0-9.-]{1,64}$") String funnelKey,
             FunnelOutcome funnelOutcome,
-            @Size(max = 500) String funnelNote
+            @Size(max = 500) String funnelNote,
+            /** The dates the ads ran when the funnel was judged; needed with an outcome. */
+            LocalDate funnelFrom,
+            LocalDate funnelTo
     ) {
         /** A campaign without a funnel. */
         public CampaignRequest(UUID clientId, String name, CampaignPlatform platform, CampaignStatus status,
                                LocalDate startDate, LocalDate endDate, BigDecimal budget) {
-            this(clientId, name, platform, status, startDate, endDate, budget, null, null, null);
+            this(clientId, name, platform, status, startDate, endDate, budget, null, null, null, null, null);
         }
     }
 

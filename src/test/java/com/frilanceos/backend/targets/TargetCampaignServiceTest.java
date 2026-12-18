@@ -137,13 +137,63 @@ class TargetCampaignServiceTest {
         Client client = visibleClient(ClientStatus.ACTIVE);
         savedCampaignsGetAnId();
 
+        LocalDate from = LocalDate.of(2026, 11, 1);
+        LocalDate to = LocalDate.of(2026, 11, 30);
         var dto = service.createCampaign(owner, new CampaignRequest(client.getId(), "Готель, зима",
-                CampaignPlatform.META, null, LocalDate.now(), null, null, "hotel.direct-booking",
-                FunnelOutcome.PARTLY, "Бронювання є, але дорогі"));
+                CampaignPlatform.META, null, from, null, null, "hotel.direct-booking",
+                FunnelOutcome.PARTLY, "Бронювання є, але дорогі", from, to));
 
         assertThat(dto.funnelKey()).isEqualTo("hotel.direct-booking");
         assertThat(dto.funnelOutcome()).isEqualTo("PARTLY");
         assertThat(dto.funnelNote()).isEqualTo("Бронювання є, але дорогі");
+        assertThat(dto.funnelFrom()).isEqualTo(from);
+        assertThat(dto.funnelTo()).isEqualTo(to);
+    }
+
+    @Test
+    void aFunnelVerdictNeedsTheDatesTheAdsRan() {
+        Client client = visibleClient(ClientStatus.ACTIVE);
+        LocalDate day = LocalDate.now();
+
+        assertThatThrownBy(() -> service.createCampaign(owner, new CampaignRequest(client.getId(), "Готель",
+                CampaignPlatform.META, null, day, null, null, "hotel.seasonal", FunnelOutcome.WORKED, null,
+                null, null)))
+                .satisfies(t -> assertThat(thrown(t).getCode())
+                        .isEqualTo(TargetCampaignService.INVALID_FUNNEL_PERIOD_CODE));
+        assertThatThrownBy(() -> service.createCampaign(owner, new CampaignRequest(client.getId(), "Готель",
+                CampaignPlatform.META, null, day, null, null, "hotel.seasonal", FunnelOutcome.WORKED, null,
+                day, day.minusDays(1))))
+                .satisfies(t -> assertThat(thrown(t).getCode())
+                        .isEqualTo(TargetCampaignService.INVALID_FUNNEL_PERIOD_CODE));
+        verify(campaignRepository, never()).save(any());
+    }
+
+    @Test
+    void theFunnelFiguresCoverOnlyTheDatesTheAdsRan() {
+        Client client = visibleClient(ClientStatus.ACTIVE);
+        TargetCampaign campaign = visibleCampaign(client);
+        LocalDate from = LocalDate.of(2026, 11, 1);
+        LocalDate to = LocalDate.of(2026, 11, 30);
+        when(statRepository.findByOwnerIdAndCampaignIdOrderByStatDateDesc(campaign.getOwnerId(), campaign.getId()))
+                .thenReturn(List.of(
+                        new TargetCampaignStat(tenantId, campaign.getId(), to.plusDays(1), new BigDecimal("500"),
+                                1_000, 900, 10, 1, BigDecimal.ZERO),
+                        new TargetCampaignStat(tenantId, campaign.getId(), from, new BigDecimal("1000"),
+                                10_000, 8_000, 200, 20, BigDecimal.ZERO)));
+        when(resultRepository.findByOwnerIdAndCampaignIdOrderByPeriodToDesc(campaign.getOwnerId(), campaign.getId()))
+                .thenReturn(List.of(new TargetCampaignResult(tenantId, campaign.getId(), from, to, 4,
+                        new BigDecimal("3000"))));
+
+        var dto = service.updateCampaign(owner, campaign.getId(), new CampaignRequest(client.getId(), "Готель",
+                CampaignPlatform.META, null, from, null, null, "hotel.seasonal", FunnelOutcome.WORKED, null,
+                from, to));
+
+        assertThat(dto.totals().spend()).isEqualByComparingTo("1500");
+        assertThat(dto.funnelTotals().spend()).isEqualByComparingTo("1000");
+        assertThat(dto.funnelTotals().sales()).isEqualTo(4);
+        assertThat(dto.funnelTotals().profit()).isEqualByComparingTo("2000");
+        assertThat(dto.firstStatDate()).isEqualTo(from);
+        assertThat(dto.lastStatDate()).isEqualTo(to.plusDays(1));
     }
 
     @Test
@@ -152,11 +202,14 @@ class TargetCampaignServiceTest {
         savedCampaignsGetAnId();
 
         var dto = service.createCampaign(owner, new CampaignRequest(client.getId(), "Осінь",
-                CampaignPlatform.META, null, LocalDate.now(), null, null, " ", FunnelOutcome.WORKED, "x"));
+                CampaignPlatform.META, null, LocalDate.now(), null, null, " ", FunnelOutcome.WORKED, "x",
+                LocalDate.now(), LocalDate.now()));
 
         assertThat(dto.funnelKey()).isNull();
         assertThat(dto.funnelOutcome()).isNull();
         assertThat(dto.funnelNote()).isNull();
+        assertThat(dto.funnelFrom()).isNull();
+        assertThat(dto.funnelTotals()).isNull();
     }
 
     @Test

@@ -57,6 +57,13 @@ public class TargetCampaign extends TenantScopedEntity {
     @Column(name = "funnel_note")
     private String funnelNote;
 
+    /** The dates the ads ran when the funnel was judged; both null when there is no verdict. */
+    @Column(name = "funnel_from")
+    private LocalDate funnelFrom;
+
+    @Column(name = "funnel_to")
+    private LocalDate funnelTo;
+
     @Column(name = "author_id", updatable = false)
     private UUID authorId;
 
@@ -134,11 +141,27 @@ public class TargetCampaign extends TenantScopedEntity {
         return funnelNote;
     }
 
-    /** The funnel and its outcome; a campaign without a funnel has no outcome either. */
-    public void setFunnel(String funnelKey, FunnelOutcome funnelOutcome, String funnelNote) {
+    public LocalDate getFunnelFrom() {
+        return funnelFrom;
+    }
+
+    public LocalDate getFunnelTo() {
+        return funnelTo;
+    }
+
+    /**
+     * The funnel, its outcome and the dates the ads ran when it was judged. A
+     * campaign without a funnel has no outcome either, and without an outcome
+     * there is no period to keep.
+     */
+    public void setFunnel(String funnelKey, FunnelOutcome funnelOutcome, String funnelNote,
+                          LocalDate funnelFrom, LocalDate funnelTo) {
         this.funnelKey = funnelKey;
         this.funnelOutcome = funnelKey == null ? null : funnelOutcome;
         this.funnelNote = funnelKey == null ? null : funnelNote;
+        boolean judged = this.funnelOutcome != null;
+        this.funnelFrom = judged ? funnelFrom : null;
+        this.funnelTo = judged ? funnelTo : null;
         this.updatedAt = Instant.now();
     }
 

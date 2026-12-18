@@ -49,7 +49,14 @@ public final class CampaignResponse {
             int statDays,
             String funnelKey,
             String funnelOutcome,
-            String funnelNote
+            String funnelNote,
+            LocalDate funnelFrom,
+            LocalDate funnelTo,
+            /** The figures for funnelFrom..funnelTo only; null without that period. */
+            MetricsDto funnelTotals,
+            /** First and last day with stats, to suggest the funnel's period; null without stats. */
+            LocalDate firstStatDate,
+            LocalDate lastStatDate
     ) {
     }
 

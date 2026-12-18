@@ -56,6 +56,7 @@ public class TargetCampaignService {
     static final String INVALID_STAT_CODE = "INVALID_CAMPAIGN_STAT";
     static final String INVALID_PERIOD_CODE = "INVALID_CAMPAIGN_PERIOD";
     static final String INVALID_RESULT_CODE = "INVALID_CAMPAIGN_RESULT";
+    static final String INVALID_FUNNEL_PERIOD_CODE = "INVALID_FUNNEL_PERIOD";
 
     /** The analysis window is bounded so one request cannot ask for years of daily rows. */
     static final int MAX_ANALYSIS_DAYS = 366;
@@ -114,13 +115,14 @@ public class TargetCampaignService {
                     .withCode(COMPLETED_CLIENT_CODE);
         }
         requirePeriod(request.startDate(), request.endDate());
+        requireFunnelPeriod(request);
 
         TargetCampaign campaign = new TargetCampaign(
                 TenantContext.currentTenantId(), client.getId(), client.getName(), request.name().trim(),
                 request.platform(), request.status() != null ? request.status() : CampaignStatus.ACTIVE,
                 request.startDate(), request.endDate(), request.budget(),
                 currentUser.getUserId(), authorNameOf(currentUser));
-        campaign.setFunnel(blankToNull(request.funnelKey()), request.funnelOutcome(), blankToNull(request.funnelNote()));
+        applyFunnel(campaign, request);
         campaignRepository.save(campaign);
         return toDto(campaign, List.of(), List.of());
     }
@@ -133,11 +135,12 @@ public class TargetCampaignService {
         // would hand it to someone else's board and take it out of their reach in one write.
         Client client = scope.visibleClient(currentUser, request.clientId());
         requirePeriod(request.startDate(), request.endDate());
+        requireFunnelPeriod(request);
 
         campaign.update(client.getId(), client.getName(), request.name().trim(), request.platform(),
                 request.status() != null ? request.status() : campaign.getStatus(),
                 request.startDate(), request.endDate(), request.budget());
-        campaign.setFunnel(blankToNull(request.funnelKey()), request.funnelOutcome(), blankToNull(request.funnelNote()));
+        applyFunnel(campaign, request);
         return toDto(campaign,
                 statRepository.findByOwnerIdAndCampaignIdOrderByStatDateDesc(campaign.getOwnerId(), campaign.getId()),
                 resultRepository.findByOwnerIdAndCampaignIdOrderByPeriodToDesc(campaign.getOwnerId(),
@@ -464,6 +467,24 @@ public class TargetCampaignService {
                 .collect(Collectors.groupingBy(TargetCampaignResult::getCampaignId));
     }
 
+    /** A verdict on a funnel needs the dates the ads ran: a week and a year are not the same result. */
+    private static void requireFunnelPeriod(CampaignRequest request) {
+        boolean judged = blankToNull(request.funnelKey()) != null && request.funnelOutcome() != null;
+        if (!judged) {
+            return;
+        }
+        if (request.funnelFrom() == null || request.funnelTo() == null
+                || request.funnelTo().isBefore(request.funnelFrom())) {
+            throw ApiException.badRequest("A funnel outcome needs the dates the ads ran")
+                    .withCode(INVALID_FUNNEL_PERIOD_CODE);
+        }
+    }
+
+    private static void applyFunnel(TargetCampaign campaign, CampaignRequest request) {
+        campaign.setFunnel(blankToNull(request.funnelKey()), request.funnelOutcome(),
+                blankToNull(request.funnelNote()), request.funnelFrom(), request.funnelTo());
+    }
+
     private static void requirePeriod(LocalDate start, LocalDate end) {
         if (end != null && end.isBefore(start)) {
             throw ApiException.badRequest("End date cannot be before the start date")
@@ -493,7 +514,32 @@ public class TargetCampaignService {
                 stats.size(),
                 campaign.getFunnelKey(),
                 campaign.getFunnelOutcome() == null ? null : campaign.getFunnelOutcome().name(),
-                campaign.getFunnelNote());
+                campaign.getFunnelNote(),
+                campaign.getFunnelFrom(),
+                campaign.getFunnelTo(),
+                funnelTotals(campaign, stats, results),
+                stats.stream().map(TargetCampaignStat::getStatDate).min(LocalDate::compareTo).orElse(null),
+                stats.stream().map(TargetCampaignStat::getStatDate).max(LocalDate::compareTo).orElse(null));
+    }
+
+    /**
+     * The figures for the funnel's period: the days inside it, and the client's
+     * results that end inside it (a result counts on its last day, as in the analysis).
+     */
+    private static MetricsDto funnelTotals(TargetCampaign campaign, List<TargetCampaignStat> stats,
+                                           List<TargetCampaignResult> results) {
+        LocalDate from = campaign.getFunnelFrom();
+        LocalDate to = campaign.getFunnelTo();
+        if (from == null || to == null) {
+            return null;
+        }
+        return toMetrics(CampaignMetrics.of(
+                stats.stream().filter(stat -> within(stat.getStatDate(), from, to)).toList(),
+                results.stream().filter(result -> within(result.getPeriodTo(), from, to)).toList()));
+    }
+
+    private static boolean within(LocalDate day, LocalDate from, LocalDate to) {
+        return !day.isBefore(from) && !day.isAfter(to);
     }
 
     private static String blankToNull(String value) {
