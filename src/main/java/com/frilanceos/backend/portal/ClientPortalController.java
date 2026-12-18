@@ -1,0 +1,42 @@
+package com.frilanceos.backend.portal;
+
+import com.frilanceos.backend.portal.PortalDtos.DecisionRequest;
+import com.frilanceos.backend.portal.PortalDtos.PortalDto;
+import com.frilanceos.backend.portal.PortalDtos.PortalPostDto;
+import jakarta.validation.Valid;
+import java.util.UUID;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * The client cabinet itself. Open to anyone holding the link (see
+ * SecurityConfig): the token in the path is the whole of the client's access.
+ */
+@RestController
+@RequestMapping("/api/v1/portal/{token}")
+public class ClientPortalController {
+
+    private final ClientPortalService portalService;
+
+    public ClientPortalController(ClientPortalService portalService) {
+        this.portalService = portalService;
+    }
+
+    @GetMapping
+    public ResponseEntity<PortalDto> view(@PathVariable String token,
+                                          @RequestParam(required = false) String month) {
+        return ResponseEntity.ok(portalService.view(token, month));
+    }
+
+    @PostMapping("/posts/{postId}/decision")
+    public ResponseEntity<PortalPostDto> decide(@PathVariable String token, @PathVariable UUID postId,
+                                                @Valid @RequestBody DecisionRequest request) {
+        return ResponseEntity.ok(portalService.decide(token, postId, request));
+    }
+}

@@ -47,6 +47,8 @@ public class SecurityConfig {
                         // it anonymous — /auth/me answers "who am I and what may I see",
                         // so it needs the token that names the caller.
                         .requestMatchers("/api/v1/auth/me").authenticated()
+                        // The client cabinet: the token in the path is the client's whole access.
+                        .requestMatchers("/api/v1/portal/**").permitAll()
                         .requestMatchers("/api/v1/auth/**", "/docs/**", "/swagger-ui/**", "/v3/api-docs/**",
                                 "/actuator/health")
                         .permitAll()

@@ -116,7 +116,7 @@ class ContentPlanServiceTest {
     void refusesToCreateAPostForACompletedClient() {
         Client completed = visibleClient(ClientStatus.ARCHIVED);
         CreatePostRequest request = new CreatePostRequest(completed.getId(), PostType.REELS, "Reels",
-                LocalDate.now(), null, null, null);
+                LocalDate.now(), null, null, null, null);
 
         assertThatThrownBy(() -> contentPlanService.createPost(owner, request))
                 .isInstanceOf(ApiException.class)
@@ -138,7 +138,7 @@ class ContentPlanServiceTest {
         Client completed = visibleClient(ClientStatus.ARCHIVED);
         SecurityUser member = new SecurityUser(UUID.randomUUID(), tenantId, Role.SMM);
         CreatePostRequest request = new CreatePostRequest(completed.getId(), PostType.REELS, "Reels",
-                LocalDate.now(), null, null, null);
+                LocalDate.now(), null, null, null, null);
 
         assertThatThrownBy(() -> contentPlanService.createPost(owner, request)).isInstanceOf(ApiException.class);
         assertThatThrownBy(() -> contentPlanService.createPost(member, request)).isInstanceOf(ApiException.class);
@@ -156,7 +156,7 @@ class ContentPlanServiceTest {
         Post post = postOn(completed);
 
         contentPlanService.updatePost(owner, post.getId(), new UpdatePostRequest(completed.getId(),
-                PostType.POST, "Перейменовано", LocalDate.now(), PostStatus.PUBLISHED, "<p>Нове</p>", null));
+                PostType.POST, "Перейменовано", LocalDate.now(), PostStatus.PUBLISHED, "<p>Нове</p>", null, null));
         assertThat(post.getTitle()).isEqualTo("Перейменовано");
 
         contentPlanService.updateRating(owner, post.getId(), new UpdatePostRatingRequest(3));
@@ -187,7 +187,7 @@ class ContentPlanServiceTest {
         stubPostSave();
         Client client = visibleClient();
         CreatePostRequest request = new CreatePostRequest(client.getId(), PostType.REELS, "Reels про догляд",
-                LocalDate.now(), null, "<p><strong>Бриф</strong> від клієнтки</p>", null);
+                LocalDate.now(), null, "<p><strong>Бриф</strong> від клієнтки</p>", null, null);
 
         PostDto created = contentPlanService.createPost(owner, request);
 
@@ -202,7 +202,7 @@ class ContentPlanServiceTest {
         stubPostSave();
         Client client = visibleClient();
         CreatePostRequest request = new CreatePostRequest(client.getId(), PostType.POST, "Пост",
-                LocalDate.now(), null, "<p onclick=\"steal()\">Бриф</p><script>alert(1)</script>", null);
+                LocalDate.now(), null, "<p onclick=\"steal()\">Бриф</p><script>alert(1)</script>", null, null);
 
         contentPlanService.createPost(owner, request);
 
@@ -221,14 +221,14 @@ class ContentPlanServiceTest {
         when(postRepository.findById(postId)).thenReturn(Optional.of(post));
 
         PostDto edited = contentPlanService.updatePost(owner, postId, new UpdatePostRequest(client.getId(),
-                PostType.REELS, "Reels", LocalDate.now(), PostStatus.REVIEW, "<p>Нове</p>", null));
+                PostType.REELS, "Reels", LocalDate.now(), PostStatus.REVIEW, "<p>Нове</p>", null, null));
         assertThat(edited.note()).isEqualTo("<p>Нове</p>");
         assertThat(post.getNote()).isEqualTo("<p>Нове</p>");
 
         // A PUT without a note is a post without one — the update is a full
         // replacement, like every other field on it.
         PostDto cleared = contentPlanService.updatePost(owner, postId, new UpdatePostRequest(client.getId(),
-                PostType.REELS, "Reels", LocalDate.now(), PostStatus.REVIEW, null, null));
+                PostType.REELS, "Reels", LocalDate.now(), PostStatus.REVIEW, null, null, null));
         assertThat(cleared.note()).isNull();
         assertThat(post.getNote()).isNull();
     }

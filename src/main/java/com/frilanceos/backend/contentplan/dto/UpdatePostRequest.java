@@ -28,6 +28,8 @@ public record UpdatePostRequest(
          * too long once formatted.
          */
         @Size(max = 100000) String note,
-        @Size(max = 8) List<SocialPlatform> platforms
+        @Size(max = 8) List<SocialPlatform> platforms,
+        /** The caption the client sees in their cabinet; plain text. */
+        @Size(max = 5000) String caption
 ) {
 }

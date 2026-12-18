@@ -6,6 +6,7 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
@@ -76,6 +77,26 @@ public class Post extends TenantScopedEntity {
     /** Comma-separated {@link SocialPlatform} names; see {@link SocialPlatform#join}. */
     @Column(name = "platforms", nullable = false)
     private String platforms = SocialPlatform.INSTAGRAM.name();
+
+    /**
+     * The text the client reads in their cabinet: the caption as it will go
+     * out. Plain text, unlike {@link #note}, which is the team's own brief and
+     * is never shown to the client.
+     */
+    @Column(name = "caption", columnDefinition = "text")
+    private String caption;
+
+    /** The client's latest answer from their cabinet; null until they answer. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "client_decision")
+    private ClientDecision clientDecision;
+
+    /** What the client asked to change; null when they approved or said nothing. */
+    @Column(name = "client_comment")
+    private String clientComment;
+
+    @Column(name = "client_decided_at")
+    private Instant clientDecidedAt;
 
     protected Post() {
     }
@@ -171,10 +192,50 @@ public class Post extends TenantScopedEntity {
      * something that is no longer live.
      */
     public void updateStatus(PostStatus status) {
+        if (status == PostStatus.REVIEW && this.status != PostStatus.REVIEW) {
+            // Sent for approval again: the client answers this version afresh.
+            this.clientDecision = null;
+            this.clientComment = null;
+            this.clientDecidedAt = null;
+        }
         this.status = status;
         if (status != PostStatus.PUBLISHED) {
             this.rating = null;
         }
+    }
+
+    public String getCaption() {
+        return caption;
+    }
+
+    /** Blank clears it: the caption is plain text, so whitespace alone means none. */
+    public void setCaption(String caption) {
+        this.caption = caption == null || caption.isBlank() ? null : caption.strip();
+    }
+
+    public ClientDecision getClientDecision() {
+        return clientDecision;
+    }
+
+    public String getClientComment() {
+        return clientComment;
+    }
+
+    public Instant getClientDecidedAt() {
+        return clientDecidedAt;
+    }
+
+    /**
+     * The client's answer from their cabinet. Approving moves the post to
+     * READY, the team's own «готово до публікації»; asking for changes sends it
+     * back to DRAFT, where the team picks it up and the client stops seeing it
+     * until it is sent for approval again.
+     */
+    public void recordClientDecision(ClientDecision decision, String comment, Instant at) {
+        this.clientDecision = decision;
+        this.clientComment = comment == null || comment.isBlank() ? null : comment.strip();
+        this.clientDecidedAt = at;
+        updateStatus(decision == ClientDecision.APPROVED ? PostStatus.READY : PostStatus.DRAFT);
     }
 
     /** {@code null} clears the rating — the mockup's "скинути" affordance. */

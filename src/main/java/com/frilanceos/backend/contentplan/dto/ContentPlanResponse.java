@@ -67,7 +67,13 @@ public final class ContentPlanResponse {
              */
             String note,
             /** Where it goes out — {@code SocialPlatform} names; several means cross-posting. */
-            List<String> platforms
+            List<String> platforms,
+            /** The caption the client sees in their cabinet, or null. */
+            String caption,
+            /** The client's latest answer from their cabinet: APPROVED, CHANGES_REQUESTED or null. */
+            String clientDecision,
+            String clientComment,
+            java.time.Instant clientDecidedAt
     ) {
     }
 }
