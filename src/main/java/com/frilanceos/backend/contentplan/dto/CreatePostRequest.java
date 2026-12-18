@@ -2,10 +2,12 @@ package com.frilanceos.backend.contentplan.dto;
 
 import com.frilanceos.backend.contentplan.PostStatus;
 import com.frilanceos.backend.contentplan.PostType;
+import com.frilanceos.backend.contentplan.SocialPlatform;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -28,6 +30,7 @@ public record CreatePostRequest(
          * server will agree to parse; a note under it can still be rejected as
          * too long once formatted.
          */
-        @Size(max = 100000) String note
+        @Size(max = 100000) String note,
+        @Size(max = 8) List<SocialPlatform> platforms
 ) {
 }

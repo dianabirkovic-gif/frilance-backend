@@ -2,6 +2,11 @@ package com.frilanceos.backend.auth;
 
 import com.frilanceos.backend.common.exception.ApiException;
 import com.frilanceos.backend.common.security.SecurityUser;
+import java.util.EnumMap;
+import java.util.EnumSet;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -33,14 +38,46 @@ public class AccessService {
      */
     @Transactional(readOnly = true)
     public MemberAccess accessFor(SecurityUser currentUser) {
+        MemberAccess granted;
         if (RoleAccessPolicy.forRole(currentUser.getRole()).ownsTenant()) {
-            return MemberAccess.uniform(AccessLevel.FULL);
+            granted = MemberAccess.uniform(AccessLevel.FULL);
+        } else {
+            granted = userAccountRepository.findById(currentUser.getUserId())
+                    .map(UserAccount::getAccess)
+                    // The token is valid but the account behind it is gone — the owner
+                    // revoked it mid-session (TeamService#revoke deletes outright).
+                    .orElseThrow(() -> ApiException.unauthorized("Account no longer exists"));
         }
-        return userAccountRepository.findById(currentUser.getUserId())
-                .map(UserAccount::getAccess)
-                // The token is valid but the account behind it is gone — the owner
-                // revoked it mid-session (TeamService#revoke deletes outright).
-                .orElseThrow(() -> ApiException.unauthorized("Account no longer exists"));
+        return withoutDisabledSections(granted, disabledSectionsOf(currentUser.getTenantId()));
+    }
+
+    /**
+     * What the tenant owner has switched off for the whole tenant (an
+     * SMM-only freelancer hiding Targeting, an agency without ads). A switched
+     * off section reads as {@link AccessLevel#NONE} for everyone in it, the
+     * owner included, so the menu, the overview and the API all agree.
+     */
+    @Transactional(readOnly = true)
+    public Set<AppSection> disabledSectionsOf(UUID tenantId) {
+        if (tenantId == null) {
+            return EnumSet.noneOf(AppSection.class);
+        }
+        return userAccountRepository.findById(tenantId)
+                .map(UserAccount::getDisabledSections)
+                .orElseGet(() -> EnumSet.noneOf(AppSection.class));
+    }
+
+    private static MemberAccess withoutDisabledSections(MemberAccess granted, Set<AppSection> disabled) {
+        if (disabled.isEmpty()) {
+            return granted;
+        }
+        Map<AppSection, AccessLevel> levels = new EnumMap<>(granted.levels());
+        for (AppSection section : disabled) {
+            if (SectionSwitches.SWITCHABLE.contains(section)) {
+                levels.put(section, AccessLevel.NONE);
+            }
+        }
+        return new MemberAccess(levels);
     }
 
     public void requireView(SecurityUser currentUser, AppSection section) {

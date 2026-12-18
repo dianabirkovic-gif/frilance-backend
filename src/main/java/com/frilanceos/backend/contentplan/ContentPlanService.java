@@ -136,6 +136,7 @@ public class ContentPlanService {
                 currentUser.getUserId(),
                 authorNameOf(currentUser),
                 PostNoteSanitizer.sanitize(request.note()));
+        post.setPlatforms(request.platforms());
         postRepository.save(post);
         return toDto(post);
     }
@@ -151,6 +152,7 @@ public class ContentPlanService {
 
         post.update(client.getId(), client.getName(), request.type(), request.title().trim(),
                 request.scheduledDate(), request.status(), PostNoteSanitizer.sanitize(request.note()));
+        post.setPlatforms(request.platforms());
         return toDto(post);
     }
 
@@ -247,6 +249,7 @@ public class ContentPlanService {
                 post.getRating(),
                 post.getAuthorId() != null ? post.getAuthorId().toString() : null,
                 post.getAuthorName(),
-                post.getNote());
+                post.getNote(),
+                post.getPlatforms().stream().map(Enum::name).toList());
     }
 }

@@ -15,7 +15,9 @@ import jakarta.persistence.MapKeyEnumerated;
 import jakarta.persistence.Table;
 import java.time.Instant;
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -93,6 +95,14 @@ public class UserAccount {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
+    /**
+     * Sections this tenant has switched off for everyone in it — only ever
+     * read from the tenant owner's own row (OWNER or FREELANCER). Comma-separated
+     * {@link AppSection} names; empty means everything is on.
+     */
+    @Column(name = "disabled_sections", nullable = false)
+    private String disabledSections = "";
+
     protected UserAccount() {
     }
 
@@ -159,6 +169,35 @@ public class UserAccount {
 
     public MemberAccess getAccess() {
         return new MemberAccess(access);
+    }
+
+    public Set<AppSection> getDisabledSections() {
+        Set<AppSection> sections = EnumSet.noneOf(AppSection.class);
+        if (disabledSections == null || disabledSections.isBlank()) {
+            return sections;
+        }
+        for (String part : disabledSections.split(",")) {
+            for (AppSection section : AppSection.values()) {
+                if (section.name().equals(part.trim())) {
+                    sections.add(section);
+                }
+            }
+        }
+        return sections;
+    }
+
+    public void setDisabledSections(Set<AppSection> sections) {
+        StringBuilder joined = new StringBuilder();
+        if (sections != null) {
+            for (AppSection section : EnumSet.copyOf(sections.isEmpty()
+                    ? EnumSet.noneOf(AppSection.class) : sections)) {
+                if (!joined.isEmpty()) {
+                    joined.append(',');
+                }
+                joined.append(section.name());
+            }
+        }
+        this.disabledSections = joined.toString();
     }
 
     /** Owner-only, via {@code TeamService#updateAccess} — replaces the whole matrix, not one section. */

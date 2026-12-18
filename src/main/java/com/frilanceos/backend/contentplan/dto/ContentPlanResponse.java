@@ -65,7 +65,9 @@ public final class ContentPlanResponse {
              * none. Safe to put in an editor; still markup, so a client that
              * renders it outside one owns that decision.
              */
-            String note
+            String note,
+            /** Where it goes out — {@code SocialPlatform} names; several means cross-posting. */
+            List<String> platforms
     ) {
     }
 }

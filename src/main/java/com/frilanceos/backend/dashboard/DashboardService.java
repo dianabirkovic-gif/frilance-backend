@@ -12,6 +12,7 @@ import com.frilanceos.backend.clients.RelativeTimeFormatter;
 import com.frilanceos.backend.common.security.SecurityUser;
 import com.frilanceos.backend.common.tenant.TenantContext;
 import com.frilanceos.backend.contentplan.PostRepository;
+import com.frilanceos.backend.contentplan.PostStatus;
 import com.frilanceos.backend.dashboard.dto.DashboardOverviewResponse;
 import com.frilanceos.backend.dashboard.dto.DashboardOverviewResponse.AttentionItemDto;
 import com.frilanceos.backend.dashboard.dto.DashboardOverviewResponse.ContentPlanDayDto;
@@ -21,14 +22,18 @@ import com.frilanceos.backend.dashboard.dto.DashboardOverviewResponse.LedgerEntr
 import com.frilanceos.backend.dashboard.dto.DashboardOverviewResponse.Revenue;
 import com.frilanceos.backend.dashboard.dto.DashboardOverviewResponse.RevenuePoint;
 import com.frilanceos.backend.dashboard.dto.DashboardOverviewResponse.TeamMemberDto;
+import com.frilanceos.backend.dashboard.dto.DashboardOverviewResponse.TodayItemDto;
 import com.frilanceos.backend.finance.FinanceEntry;
 import com.frilanceos.backend.finance.FinanceEntryRepository;
 import com.frilanceos.backend.finance.FinanceEntryType;
 import com.frilanceos.backend.finance.MonthlyGoal;
 import com.frilanceos.backend.finance.MonthlyGoalRepository;
+import com.frilanceos.backend.finance.PaymentStatus;
 import com.frilanceos.backend.ledger.EventLogEntry;
 import com.frilanceos.backend.ledger.EventLogEntryRepository;
 import com.frilanceos.backend.ledger.EventTag;
+import com.frilanceos.backend.targets.TargetTaskRepository;
+import com.frilanceos.backend.targets.TargetTaskStatus;
 import com.frilanceos.backend.team.TeamMemberRepository;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -77,6 +82,7 @@ public class DashboardService {
     private final EventLogEntryRepository eventLogEntryRepository;
     private final AccessService accessService;
     private final ClientVisibility clientVisibility;
+    private final TargetTaskRepository targetTaskRepository;
 
     public DashboardService(ClientRepository clientRepository,
                              PostRepository postRepository,
@@ -85,7 +91,8 @@ public class DashboardService {
                              TeamMemberRepository teamMemberRepository,
                              EventLogEntryRepository eventLogEntryRepository,
                              AccessService accessService,
-                             ClientVisibility clientVisibility) {
+                             ClientVisibility clientVisibility,
+                             TargetTaskRepository targetTaskRepository) {
         this.clientRepository = clientRepository;
         this.postRepository = postRepository;
         this.financeEntryRepository = financeEntryRepository;
@@ -94,6 +101,7 @@ public class DashboardService {
         this.eventLogEntryRepository = eventLogEntryRepository;
         this.accessService = accessService;
         this.clientVisibility = clientVisibility;
+        this.targetTaskRepository = targetTaskRepository;
     }
 
     /**
@@ -119,7 +127,8 @@ public class DashboardService {
         // ledger — belongs to whoever owns the agency. A team member does not get
         // it from the Finance grant here: that grant opens the register on its own
         // screen, while the Overview shows a member only their own pay (below).
-        boolean canViewAgencyFinance = roleAccess.ownsTenant();
+        // A tenant that switched Finance off sees no money panels at all.
+        boolean canViewAgencyFinance = roleAccess.ownsTenant() && access.canView(AppSection.FINANCE);
         // Owner and project manager balance the team; nobody else sees the load.
         boolean canViewTeam = roleAccess.canViewTeamWorkload();
 
@@ -133,7 +142,102 @@ public class DashboardService {
                         ? buildFinanceSummary(tenantId, today)
                         : buildPersonalPaySummary(currentUser, tenantId, today),
                 canViewTeam ? buildTeamWorkload(tenantId) : List.of(),
-                buildEventLedger(tenantId, canViewAgencyFinance));
+                buildEventLedger(tenantId, canViewAgencyFinance),
+                buildToday(currentUser, access, tenantId, today, canViewAgencyFinance));
+    }
+
+    private static final int TODAY_LIMIT = 20;
+    private static final int OVERDUE_LOOKBACK_DAYS = 30;
+    private static final List<String> WHEN_ORDER = List.of("OVERDUE", "TODAY", "TOMORROW");
+    private static final List<String> KIND_ORDER = List.of("PAYMENT", "APPROVAL", "PUBLICATION", "TARGET_TASK");
+
+    /**
+     * The «На сьогодні» block: overdue first, then today, then tomorrow.
+     * Each source is gated on its own section and on the caller's own
+     * clients, so an SMM sees her posts, a targetologist his ad tasks, and
+     * only the owner sees who owes the agency money.
+     */
+    private List<TodayItemDto> buildToday(SecurityUser currentUser, MemberAccess access, UUID tenantId,
+                                          LocalDate today, boolean canViewAgencyFinance) {
+        LocalDate tomorrow = today.plusDays(1);
+        List<TodayItemDto> items = new ArrayList<>();
+
+        boolean content = access.canView(AppSection.CONTENT);
+        boolean target = access.canView(AppSection.TARGET);
+        Set<UUID> visibleClientIds = content || target
+                ? clientVisibility.visibleClients(currentUser).stream().map(Client::getId).collect(Collectors.toSet())
+                : Set.of();
+
+        if (content && !visibleClientIds.isEmpty()) {
+            postRepository
+                    .findByOwnerIdAndClientIdInAndScheduledDateBetweenOrderByScheduledDateAscTitleAsc(
+                            tenantId, visibleClientIds, today.minusDays(OVERDUE_LOOKBACK_DAYS), tomorrow)
+                    .stream()
+                    .filter(post -> post.getStatus() != PostStatus.PUBLISHED)
+                    .forEach(post -> items.add(new TodayItemDto(
+                            post.getStatus() == PostStatus.REVIEW ? "APPROVAL" : "PUBLICATION",
+                            whenOf(post.getScheduledDate(), today),
+                            post.getScheduledDate(),
+                            post.getTitle(),
+                            post.getClientId().toString(),
+                            post.getClientName(),
+                            post.getType().name(),
+                            null,
+                            null,
+                            post.getPlatforms().stream().map(Enum::name).toList())));
+        }
+
+        if (target && !visibleClientIds.isEmpty()) {
+            targetTaskRepository.findByOwnerIdAndClientIdIn(tenantId, visibleClientIds).stream()
+                    .filter(task -> task.getStatus() != TargetTaskStatus.DONE)
+                    .filter(task -> task.getDueDate() != null && !task.getDueDate().isAfter(tomorrow))
+                    .filter(task -> !task.getDueDate().isBefore(today.minusDays(OVERDUE_LOOKBACK_DAYS)))
+                    .forEach(task -> items.add(new TodayItemDto(
+                            "TARGET_TASK",
+                            whenOf(task.getDueDate(), today),
+                            task.getDueDate(),
+                            task.getTitle(),
+                            task.getClientId().toString(),
+                            task.getClientName(),
+                            task.getKind() != null ? task.getKind().name() : null,
+                            null,
+                            null,
+                            List.of())));
+        }
+
+        if (canViewAgencyFinance) {
+            financeEntryRepository
+                    .findByOwnerIdAndPaymentStatusAndDueDateBefore(tenantId, PaymentStatus.PENDING, tomorrow.plusDays(1))
+                    .stream()
+                    .filter(entry -> entry.getType().isIncoming())
+                    .forEach(entry -> items.add(new TodayItemDto(
+                            "PAYMENT",
+                            whenOf(entry.getDueDate(), today),
+                            entry.getDueDate(),
+                            entry.getTitle(),
+                            entry.getClientId() != null ? entry.getClientId().toString() : null,
+                            entry.getClientName() != null ? entry.getClientName() : entry.getCounterparty(),
+                            null,
+                            entry.getAmount(),
+                            entry.getCurrency(),
+                            List.of())));
+        }
+
+        return items.stream()
+                .sorted(Comparator
+                        .comparing((TodayItemDto item) -> WHEN_ORDER.indexOf(item.when()))
+                        .thenComparing(item -> KIND_ORDER.indexOf(item.kind()))
+                        .thenComparing(TodayItemDto::date)
+                        .thenComparing(item -> item.title() == null ? "" : item.title()))
+                .limit(TODAY_LIMIT)
+                .toList();
+    }
+
+    private static String whenOf(LocalDate date, LocalDate today) {
+        if (date.isBefore(today)) {
+            return "OVERDUE";
+        }
+        return date.isEqual(today) ? "TODAY" : "TOMORROW";
     }
 
     private String formatDateLabel(LocalDate date) {

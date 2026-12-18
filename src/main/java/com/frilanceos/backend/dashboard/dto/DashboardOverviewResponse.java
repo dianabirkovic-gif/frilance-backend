@@ -26,8 +26,33 @@ public record DashboardOverviewResponse(
         FinanceSummary financeSummary,
         /** Empty unless the caller is the owner or a project manager. */
         List<TeamMemberDto> teamWorkload,
-        List<LedgerEntryDto> eventLedger
+        List<LedgerEntryDto> eventLedger,
+        /**
+         * «На сьогодні»: what is overdue, due today and due tomorrow, from the
+         * sections the caller can see and only for their own clients.
+         */
+        List<TodayItemDto> today
 ) {
+
+    /**
+     * {@code kind}: PUBLICATION, APPROVAL, TARGET_TASK or PAYMENT.
+     * {@code when}: OVERDUE, TODAY or TOMORROW. {@code detail} is the post
+     * type, the target task kind or the payment amount; {@code platforms} is
+     * only set for publications.
+     */
+    public record TodayItemDto(
+            String kind,
+            String when,
+            LocalDate date,
+            String title,
+            String clientId,
+            String clientName,
+            String detail,
+            BigDecimal amount,
+            String currency,
+            List<String> platforms
+    ) {
+    }
 
     public record Revenue(
             BigDecimal amount,

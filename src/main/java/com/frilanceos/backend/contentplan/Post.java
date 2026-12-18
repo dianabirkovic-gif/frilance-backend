@@ -7,6 +7,7 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -72,6 +73,10 @@ public class Post extends TenantScopedEntity {
     @Column(name = "author_name")
     private String authorName;
 
+    /** Comma-separated {@link SocialPlatform} names; see {@link SocialPlatform#join}. */
+    @Column(name = "platforms", nullable = false)
+    private String platforms = SocialPlatform.INSTAGRAM.name();
+
     protected Post() {
     }
 
@@ -92,6 +97,7 @@ public class Post extends TenantScopedEntity {
         this.authorId = authorId;
         this.authorName = authorName;
         this.note = note;
+        this.platforms = SocialPlatform.join(SocialPlatform.defaultFor(type));
     }
 
     public UUID getAuthorId() {
@@ -132,6 +138,18 @@ public class Post extends TenantScopedEntity {
 
     public String getNote() {
         return note;
+    }
+
+    public List<SocialPlatform> getPlatforms() {
+        List<SocialPlatform> stored = SocialPlatform.split(platforms);
+        return stored.isEmpty() ? SocialPlatform.defaultFor(type) : stored;
+    }
+
+    /** Null or empty leaves the current networks as they are. */
+    public void setPlatforms(List<SocialPlatform> platforms) {
+        if (platforms != null && !platforms.isEmpty()) {
+            this.platforms = SocialPlatform.join(platforms);
+        }
     }
 
     public void update(UUID clientId, String clientName, PostType type, String title, LocalDate scheduledDate,
