@@ -111,6 +111,17 @@ public class UserAccount {
     @Column(name = "payment_reminder_emails", nullable = false)
     private boolean paymentReminderEmails = true;
 
+    /** The Telegram chat this person's notifications go to, once they connected the bot. */
+    @Column(name = "telegram_chat_id")
+    private Long telegramChatId;
+
+    /** One-time code from «Підключити Telegram», sent back by the bot's /start. */
+    @Column(name = "telegram_link_code", length = 64)
+    private String telegramLinkCode;
+
+    @Column(name = "telegram_link_expires_at")
+    private Instant telegramLinkExpiresAt;
+
     protected UserAccount() {
     }
 
@@ -219,6 +230,35 @@ public class UserAccount {
     public void updatePaymentSettings(String paymentDetails, boolean paymentReminderEmails) {
         this.paymentDetails = paymentDetails;
         this.paymentReminderEmails = paymentReminderEmails;
+    }
+
+    public Long getTelegramChatId() {
+        return telegramChatId;
+    }
+
+    public String getTelegramLinkCode() {
+        return telegramLinkCode;
+    }
+
+    public Instant getTelegramLinkExpiresAt() {
+        return telegramLinkExpiresAt;
+    }
+
+    public void startTelegramLink(String code, Instant expiresAt) {
+        this.telegramLinkCode = code;
+        this.telegramLinkExpiresAt = expiresAt;
+    }
+
+    public void connectTelegram(long chatId) {
+        this.telegramChatId = chatId;
+        this.telegramLinkCode = null;
+        this.telegramLinkExpiresAt = null;
+    }
+
+    public void disconnectTelegram() {
+        this.telegramChatId = null;
+        this.telegramLinkCode = null;
+        this.telegramLinkExpiresAt = null;
     }
 
     /** Owner-only, via {@code TeamService#updateAccess} — replaces the whole matrix, not one section. */

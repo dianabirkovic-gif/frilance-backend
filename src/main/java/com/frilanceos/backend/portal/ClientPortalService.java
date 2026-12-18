@@ -16,6 +16,8 @@ import com.frilanceos.backend.common.exception.ApiException;
 import com.frilanceos.backend.common.security.SecurityUser;
 import com.frilanceos.backend.common.tenant.TenantContext;
 import com.frilanceos.backend.contentplan.ClientDecision;
+import com.frilanceos.backend.notifications.ClientDecisionEvent;
+import org.springframework.context.ApplicationEventPublisher;
 import com.frilanceos.backend.contentplan.Post;
 import com.frilanceos.backend.contentplan.PostRepository;
 import com.frilanceos.backend.contentplan.PostStatus;
@@ -88,6 +90,8 @@ public class ClientPortalService {
     private final FinanceEntryRepository financeEntryRepository;
     private final Clock clock;
 
+    private final ApplicationEventPublisher events;
+
     public ClientPortalService(ClientPortalLinkRepository linkRepository, ClientRepository clientRepository,
                                ClientVisibility clientVisibility, AccessService accessService,
                                PostRepository postRepository, TargetCampaignRepository campaignRepository,
@@ -96,7 +100,9 @@ public class ClientPortalService {
                                AgencyConfigRepository agencyConfigRepository,
                                UserAccountRepository userAccountRepository,
                                PostMediaRepository postMediaRepository, PostMediaService postMediaService,
-                               FinanceEntryRepository financeEntryRepository) {
+                               FinanceEntryRepository financeEntryRepository,
+                               ApplicationEventPublisher events) {
+        this.events = events;
         this.financeEntryRepository = financeEntryRepository;
         this.postMediaRepository = postMediaRepository;
         this.postMediaService = postMediaService;
@@ -236,6 +242,9 @@ public class ClientPortalService {
         }
         post.recordClientDecision(approve ? ClientDecision.APPROVED : ClientDecision.CHANGES_REQUESTED,
                 request.comment(), Instant.now(clock));
+        events.publishEvent(new ClientDecisionEvent(link.getOwnerId(), client.getId(), client.getName(),
+                post.getId(), post.getTitle(), post.getScheduledDate(), post.getAuthorId(), approve,
+                approve ? null : request.comment()));
         return toPortalPost(post);
     }
 

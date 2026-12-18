@@ -16,6 +16,10 @@ import org.springframework.data.jpa.repository.JpaRepository;
  */
 public interface UserAccountRepository extends JpaRepository<UserAccount, UUID> {
 
+    Optional<UserAccount> findByTelegramLinkCode(String telegramLinkCode);
+
+    List<UserAccount> findByTelegramChatId(Long telegramChatId);
+
     Optional<UserAccount> findByEmail(String email);
 
     boolean existsByEmail(String email);

@@ -49,6 +49,8 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/auth/me").authenticated()
                         // The client cabinet: the token in the path is the client's whole access.
                         .requestMatchers("/api/v1/portal/**").permitAll()
+                        // Telegram's bot updates: checked against the webhook secret in TelegramController.
+                        .requestMatchers("/api/v1/telegram/webhook").permitAll()
                         .requestMatchers("/api/v1/auth/**", "/docs/**", "/swagger-ui/**", "/v3/api-docs/**",
                                 "/actuator/health")
                         .permitAll()
