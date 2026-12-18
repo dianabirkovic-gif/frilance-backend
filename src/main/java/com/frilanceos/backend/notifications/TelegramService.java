@@ -3,6 +3,8 @@ package com.frilanceos.backend.notifications;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.frilanceos.backend.auth.UserAccount;
 import com.frilanceos.backend.auth.UserAccountRepository;
+import com.frilanceos.backend.auth.UserStatus;
+import com.frilanceos.backend.billing.SubscriptionService;
 import com.frilanceos.backend.common.exception.ApiException;
 import com.frilanceos.backend.common.security.SecurityUser;
 import java.security.SecureRandom;
@@ -11,21 +13,28 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Connecting a person's Telegram: «Підключити Telegram» makes a one-time
- * code and a t.me link; the person taps Start, Telegram sends the bot
- * "/start CODE", and the webhook ties that chat to the account.
+ * The Freelance OS bot. Connecting a person's Telegram: «Підключити Telegram»
+ * makes a one-time code and a t.me link; the person taps Start, Telegram sends
+ * the bot "/start CODE", and the webhook ties that chat to the account.
+ *
+ * <p>Reviews: a connected person sends /feedback (with the review in the same
+ * message, or in the next one within half an hour). It is the same review as
+ * on the «Тариф» page, with the same one-time bonus.
  */
 @Service
 public class TelegramService {
 
     private static final Logger log = LoggerFactory.getLogger(TelegramService.class);
     static final Duration LINK_TTL = Duration.ofMinutes(30);
+    static final Duration FEEDBACK_WINDOW = Duration.ofMinutes(30);
     private static final SecureRandom RANDOM = new SecureRandom();
 
     static final String CONNECTED_TEXT = "Готово! Telegram підключено до Freelance OS. Сюди приходитимуть повідомлення,"
@@ -33,11 +42,22 @@ public class TelegramService {
             + " або натисни «Відключити» в Налаштуваннях на сайті.";
     static final String EXPIRED_TEXT = "Це посилання вже не діє. Відкрий Налаштування у Freelance OS"
             + " і натисни «Підключити Telegram» ще раз.";
-    static final String HELLO_TEXT = "Це бот Freelance OS. Щоб отримувати сповіщення, відкрий Налаштування на сайті"
-            + " й натисни «Підключити Telegram».";
+    static final String HELLO_TEXT = "Це бот Freelance OS. Щоб отримувати сповіщення й залишити відгук,"
+            + " відкрий Налаштування на сайті й натисни «Підключити Telegram».";
+    static final String HELLO_CONNECTED_TEXT = "Telegram підключено, сюди приходять сповіщення про відповіді клієнтів."
+            + "\n\n/feedback — залишити відгук про Freelance OS\n/stop — вимкнути сповіщення";
+    static final String FEEDBACK_ASK_TEXT = "Напиши відгук одним повідомленням: що подобається, що заважає, чого бракує."
+            + " Підійде будь-який чесний відгук, і похвала, і критика.";
+    static final String FEEDBACK_NOT_CONNECTED_TEXT = "Щоб ми зарахували відгук до твого акаунта, спершу відкрий"
+            + " Налаштування на сайті Freelance OS і натисни «Підключити Telegram». Потім надішли /feedback.";
+    static final String FEEDBACK_THANKS_TEXT = "Дякуємо за відгук! Ми його прочитаємо.";
+    static final String FEEDBACK_TOO_SHORT_TEXT = "Напиши, будь ласка, трохи докладніше: хоча б 20 символів."
+            + " Надішли відгук ще раз наступним повідомленням.";
+    static final String FEEDBACK_LIMIT_TEXT = "Сьогодні відгуків уже забагато. Спробуй, будь ласка, завтра.";
     static final String STOPPED_TEXT = "Сповіщення вимкнено. Увімкнути знову можна в Налаштуваннях на сайті.";
 
-    public record TelegramStatus(boolean available, boolean connected) {
+    /** {@code botUrl}: the bot's t.me page, for the review hint on «Тариф»; null until the bot is set up. */
+    public record TelegramStatus(boolean available, boolean connected, String botUrl) {
     }
 
     public record TelegramLink(String url) {
@@ -45,18 +65,21 @@ public class TelegramService {
 
     private final UserAccountRepository userAccountRepository;
     private final TelegramClient telegram;
+    private final SubscriptionService subscriptionService;
     private final Clock clock;
 
-    public TelegramService(UserAccountRepository userAccountRepository, TelegramClient telegram) {
+    public TelegramService(UserAccountRepository userAccountRepository, TelegramClient telegram,
+                           SubscriptionService subscriptionService) {
         this.userAccountRepository = userAccountRepository;
         this.telegram = telegram;
+        this.subscriptionService = subscriptionService;
         this.clock = Clock.systemUTC();
     }
 
     @Transactional(readOnly = true)
     public TelegramStatus status(SecurityUser currentUser) {
         UserAccount account = accountOf(currentUser);
-        return new TelegramStatus(available(), account.getTelegramChatId() != null);
+        return new TelegramStatus(available(), account.getTelegramChatId() != null, botUrl());
     }
 
     @Transactional
@@ -76,12 +99,13 @@ public class TelegramService {
     public TelegramStatus disconnect(SecurityUser currentUser) {
         UserAccount account = accountOf(currentUser);
         account.disconnectTelegram();
-        return new TelegramStatus(available(), false);
+        return new TelegramStatus(available(), false, botUrl());
     }
 
     /**
      * One update from Telegram. Only private text messages matter: /start with
-     * a code connects, /stop disconnects every account on that chat, anything
+     * a code connects, /stop disconnects every account on that chat, /feedback
+     * takes a review, and the message after /feedback is the review; anything
      * else gets a short hint. Never throws, so Telegram never retries a bad update.
      */
     @Transactional
@@ -93,22 +117,88 @@ public class TelegramService {
         }
         long chatId = chat.path("id").asLong();
         String text = message.path("text").asText("").trim();
+        String command = commandOf(text);
+        String rest = command == null ? text : text.substring(text.split("\\s", 2)[0].length()).trim();
         String reply;
-        if (text.startsWith("/start")) {
-            String code = text.substring("/start".length()).trim();
-            reply = code.isEmpty() ? HELLO_TEXT : connect(code, chatId);
-        } else if (text.startsWith("/stop")) {
+        if ("/start".equals(command)) {
+            reply = rest.isEmpty() ? hello(chatId) : connect(rest, chatId);
+        } else if ("/stop".equals(command)) {
             List<UserAccount> accounts = userAccountRepository.findByTelegramChatId(chatId);
             accounts.forEach(UserAccount::disconnectTelegram);
             reply = STOPPED_TEXT;
+        } else if ("/feedback".equals(command)) {
+            reply = feedbackCommand(chatId, rest);
+        } else if (command == null && !text.isEmpty()) {
+            reply = awaitingFeedback(chatId).map(account -> takeFeedback(account, text)).orElseGet(() -> hello(chatId));
         } else {
-            reply = HELLO_TEXT;
+            reply = hello(chatId);
         }
         try {
             telegram.sendMessage(chatId, reply);
         } catch (RuntimeException e) {
             log.warn("Telegram reply failed: {}", e.getClass().getSimpleName());
         }
+    }
+
+    /** "/feedback@FreelanceOSBot text" → "/feedback"; null when the message is not a command. */
+    private static String commandOf(String text) {
+        if (!text.startsWith("/")) {
+            return null;
+        }
+        String first = text.split("\\s", 2)[0];
+        int at = first.indexOf('@');
+        return (at < 0 ? first : first.substring(0, at)).toLowerCase(Locale.ROOT);
+    }
+
+    private String hello(long chatId) {
+        return connectedAccount(chatId).isPresent() ? HELLO_CONNECTED_TEXT : HELLO_TEXT;
+    }
+
+    private String feedbackCommand(long chatId, String review) {
+        Optional<UserAccount> account = connectedAccount(chatId);
+        if (account.isEmpty()) {
+            return FEEDBACK_NOT_CONNECTED_TEXT;
+        }
+        if (review.isEmpty()) {
+            account.get().awaitTelegramFeedback(Instant.now(clock).plus(FEEDBACK_WINDOW));
+            return FEEDBACK_ASK_TEXT;
+        }
+        return takeFeedback(account.get(), review);
+    }
+
+    private String takeFeedback(UserAccount account, String review) {
+        if (review.strip().length() < 20) {
+            account.awaitTelegramFeedback(Instant.now(clock).plus(FEEDBACK_WINDOW));
+            return FEEDBACK_TOO_SHORT_TEXT;
+        }
+        account.awaitTelegramFeedback(null);
+        try {
+            boolean bonus = subscriptionService.leaveFeedbackFromTelegram(account.tenantId(), account.getId(), review);
+            return bonus
+                    ? "Дякуємо за відгук! Ми додали " + subscriptionService.reviewBonusDays()
+                            + " днів безкоштовного доступу до Freelance OS."
+                    : FEEDBACK_THANKS_TEXT;
+        } catch (ApiException e) {
+            return "FEEDBACK_LIMIT".equals(e.getCode()) ? FEEDBACK_LIMIT_TEXT : FEEDBACK_TOO_SHORT_TEXT;
+        }
+    }
+
+    /** The account this chat belongs to; an invited person who never signed in does not count. */
+    private Optional<UserAccount> connectedAccount(long chatId) {
+        return userAccountRepository.findByTelegramChatId(chatId).stream()
+                .filter(account -> account.getStatus() == UserStatus.ACTIVE)
+                .findFirst();
+    }
+
+    private Optional<UserAccount> awaitingFeedback(long chatId) {
+        Instant now = Instant.now(clock);
+        return connectedAccount(chatId)
+                .filter(account -> account.getTelegramFeedbackUntil() != null
+                        && account.getTelegramFeedbackUntil().isAfter(now));
+    }
+
+    private String botUrl() {
+        return available() ? "https://t.me/" + telegram.botUsername() : null;
     }
 
     private String connect(String code, long chatId) {

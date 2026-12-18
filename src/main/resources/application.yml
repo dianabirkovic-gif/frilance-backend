@@ -66,6 +66,10 @@ app:
     # Owners whose account (and so their whole team) is free for good, comma-separated
     # emails, e.g. the site owner's own account. Set on the server only.
     free-account-emails: ${BILLING_FREE_ACCOUNT_EMAILS:}
+  feedback:
+    # Who reads the reviews users leave (on «Тариф» or via the bot), comma-separated emails.
+    # Each gets every review by email, and in Telegram once that account connected the bot. Server only.
+    notify-emails: ${FEEDBACK_NOTIFY_EMAILS:}
   trash:
     # How long a deleted client stays recoverable. After this the daily purge deletes it for good
     # (and its files from disk); until then «Відновити» brings it back exactly as it was.

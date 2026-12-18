@@ -14,6 +14,7 @@ import static org.mockito.Mockito.when;
 import com.frilanceos.backend.auth.WorkMode;
 import com.frilanceos.backend.auth.dto.AuthResponse;
 import com.frilanceos.backend.auth.dto.RegisterRequest;
+import com.frilanceos.backend.common.mail.OutgoingMail;
 import java.time.LocalDate;
 import java.util.Map;
 import java.util.UUID;
@@ -59,7 +60,11 @@ class TelegramNotificationsIntegrationTest {
         registry.add("spring.datasource.password", postgres::getPassword);
         registry.add("app.public-url", () -> "https://app.example.test");
         registry.add("app.telegram.webhook-secret", () -> SECRET);
+        registry.add("app.feedback.notify-emails", () -> " Owner-" + RUN + "@Example.com ");
     }
+
+    /** Keeps this class's site owner apart from accounts other test classes made in a shared database. */
+    private static final String RUN = UUID.randomUUID().toString().substring(0, 8);
 
     @LocalServerPort
     private int port;
@@ -69,6 +74,9 @@ class TelegramNotificationsIntegrationTest {
 
     @MockBean
     private TelegramClient telegram;
+
+    @MockBean
+    private OutgoingMail mail;
 
     @BeforeEach
     void setUp() {
@@ -89,7 +97,8 @@ class TelegramNotificationsIntegrationTest {
         long chatId = 700_000_000L + (long) (Math.random() * 1_000_000);
 
         assertThat(exchange(headers, HttpMethod.GET, "/api/v1/me/telegram", null).getBody())
-                .containsEntry("available", true).containsEntry("connected", false);
+                .containsEntry("available", true).containsEntry("connected", false)
+                .containsEntry("botUrl", "https://t.me/FreelanceOSTestBot");
 
         String link = (String) exchange(headers, HttpMethod.POST, "/api/v1/me/telegram/link", Map.of())
                 .getBody().get("url");
@@ -165,6 +174,73 @@ class TelegramNotificationsIntegrationTest {
         webhook(SECRET, chatId, "привіт");
         verify(telegram, timeout(1000).atLeastOnce()).sendMessage(chatId, TelegramService.HELLO_TEXT);
         verify(telegram, never()).sendMessage(eq(chatId + 1), anyString());
+    }
+
+    @Test
+    void reviewsInTheBotEarnTheBonusOnceAndReachTheSiteOwner() {
+        long ownerChat = 900_000_000L + (long) (Math.random() * 1_000_000);
+        long userChat = ownerChat + 5_000_000L;
+        connect(register("owner-" + RUN + "@example.com", "Власниця сайту"), ownerChat);
+        HttpHeaders user = register("tg-review-" + UUID.randomUUID() + "@example.com", "Фрілансерка Оля");
+
+        // Before connecting, the bot can't tell whose review it would be.
+        webhook(SECRET, userChat, "/feedback");
+        verify(telegram).sendMessage(userChat, TelegramService.FEEDBACK_NOT_CONNECTED_TEXT);
+        connect(user, userChat);
+        String trialEnd = (String) exchange(user, HttpMethod.GET, "/api/v1/billing/subscription", null)
+                .getBody().get("accessUntil");
+
+        webhook(SECRET, userChat, "/feedback@FreelanceOSTestBot");
+        verify(telegram).sendMessage(userChat, TelegramService.FEEDBACK_ASK_TEXT);
+        webhook(SECRET, userChat, "клас");
+        verify(telegram).sendMessage(userChat, TelegramService.FEEDBACK_TOO_SHORT_TEXT);
+        clearInvocations(telegram, mail);
+
+        webhook(SECRET, userChat, "Дуже зручний контент-план, але бракує звітів для клієнта");
+        verify(telegram).sendMessage(userChat, "Дякуємо за відгук! Ми додали 14 днів безкоштовного доступу до Freelance OS.");
+        assertThat(exchange(user, HttpMethod.GET, "/api/v1/billing/subscription", null).getBody().get("accessUntil"))
+                .isNotEqualTo(trialEnd);
+        ArgumentCaptor<String> notice = ArgumentCaptor.forClass(String.class);
+        verify(telegram, timeout(5000)).sendMessage(eq(ownerChat), notice.capture());
+        assertThat(notice.getValue()).contains("Новий відгук у Telegram від Фрілансерка Оля")
+                .contains("«Дуже зручний контент-план, але бракує звітів для клієнта»")
+                .contains("нараховано бонус");
+        verify(mail, timeout(5000)).send(eq("owner-" + RUN + "@example.com"), eq(FeedbackNotifier.SUBJECT),
+                org.mockito.ArgumentMatchers.contains("бракує звітів"));
+
+        // The window closed with that review: an ordinary message is not a second one.
+        clearInvocations(telegram);
+        webhook(SECRET, userChat, "а ще хочу темну тему для сайту");
+        verify(telegram).sendMessage(userChat, TelegramService.HELLO_CONNECTED_TEXT);
+
+        // A second review in one message still reaches the owner, without a second bonus.
+        clearInvocations(telegram);
+        webhook(SECRET, userChat, "/feedback Ще хочу темну тему й нагадування в календар");
+        verify(telegram).sendMessage(userChat, TelegramService.FEEDBACK_THANKS_TEXT);
+        verify(telegram, timeout(5000)).sendMessage(eq(ownerChat),
+                org.mockito.ArgumentMatchers.contains("темну тему"));
+
+        // A review on the site reaches the owner the same way.
+        clearInvocations(telegram);
+        ResponseEntity<Map> site = exchange(user, HttpMethod.POST, "/api/v1/billing/feedback",
+                Map.of("text", "Відгук із сайту: все працює швидко"));
+        assertThat(site.getStatusCode()).isEqualTo(HttpStatus.OK);
+        verify(telegram, timeout(5000)).sendMessage(eq(ownerChat),
+                org.mockito.ArgumentMatchers.contains("Новий відгук на сайті"));
+    }
+
+    private HttpHeaders register(String email, String name) {
+        AuthResponse auth = restTemplate.postForObject(url("/api/v1/auth/register"),
+                new RegisterRequest(email, "password123", name, WorkMode.FREELANCER), AuthResponse.class);
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBearerAuth(auth.accessToken());
+        return headers;
+    }
+
+    private void connect(HttpHeaders headers, long chatId) {
+        String link = (String) exchange(headers, HttpMethod.POST, "/api/v1/me/telegram/link", Map.of())
+                .getBody().get("url");
+        webhook(SECRET, chatId, "/start " + link.substring(link.indexOf("start=") + 6));
     }
 
     private ResponseEntity<Void> webhook(String secret, long chatId, String text) {

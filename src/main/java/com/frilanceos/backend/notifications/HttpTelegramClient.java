@@ -1,6 +1,7 @@
 package com.frilanceos.backend.notifications;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -85,6 +86,9 @@ public class HttpTelegramClient implements TelegramClient {
                     "secret_token", webhookSecret,
                     "allowed_updates", new String[] {"message"}));
             log.info("Telegram webhook registered");
+            call("setMyCommands", Map.of("commands", List.of(
+                    Map.of("command", "feedback", "description", "Залишити відгук про Freelance OS"),
+                    Map.of("command", "stop", "description", "Вимкнути сповіщення"))));
         } catch (RuntimeException e) {
             log.warn("Could not register the Telegram webhook: {}", e.getClass().getSimpleName());
         }

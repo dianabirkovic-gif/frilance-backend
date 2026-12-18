@@ -122,6 +122,10 @@ public class UserAccount {
     @Column(name = "telegram_link_expires_at")
     private Instant telegramLinkExpiresAt;
 
+    /** After /feedback in the bot, the next message is this person's review until this time. */
+    @Column(name = "telegram_feedback_until")
+    private Instant telegramFeedbackUntil;
+
     protected UserAccount() {
     }
 
@@ -255,10 +259,19 @@ public class UserAccount {
         this.telegramLinkExpiresAt = null;
     }
 
+    public Instant getTelegramFeedbackUntil() {
+        return telegramFeedbackUntil;
+    }
+
+    public void awaitTelegramFeedback(Instant until) {
+        this.telegramFeedbackUntil = until;
+    }
+
     public void disconnectTelegram() {
         this.telegramChatId = null;
         this.telegramLinkCode = null;
         this.telegramLinkExpiresAt = null;
+        this.telegramFeedbackUntil = null;
     }
 
     /** Owner-only, via {@code TeamService#updateAccess} — replaces the whole matrix, not one section. */

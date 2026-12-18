@@ -7,6 +7,7 @@ import com.frilanceos.backend.common.exception.ApiException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -32,13 +33,16 @@ public class SubscriptionService {
     private final FeedbackRepository feedbackRepository;
     private final UserAccountRepository userAccountRepository;
     private final BillingProperties properties;
+    private final ApplicationEventPublisher events;
 
     public SubscriptionService(SubscriptionRepository subscriptionRepository, FeedbackRepository feedbackRepository,
-                               UserAccountRepository userAccountRepository, BillingProperties properties) {
+                               UserAccountRepository userAccountRepository, BillingProperties properties,
+                               ApplicationEventPublisher events) {
         this.subscriptionRepository = subscriptionRepository;
         this.feedbackRepository = feedbackRepository;
         this.userAccountRepository = userAccountRepository;
         this.properties = properties;
+        this.events = events;
     }
 
     /** Called right after a freelancer or agency owner registers: the trial starts now. */
@@ -68,6 +72,28 @@ public class SubscriptionService {
     @Transactional
     public SubscriptionResponse leaveFeedback(UUID tenantId, UUID userId, String text) {
         Instant now = Instant.now();
+        return toResponse(submit(tenantId, userId, text, FeedbackSubmittedEvent.Source.SITE, now).subscription(), now);
+    }
+
+    /**
+     * The same review, written to the Telegram bot. Returns whether it earned
+     * the bonus, so the bot can say so. A refused review (too short, too many
+     * today) changes nothing, so it must not roll back the bot's own update.
+     */
+    @Transactional(noRollbackFor = ApiException.class)
+    public boolean leaveFeedbackFromTelegram(UUID tenantId, UUID userId, String text) {
+        return submit(tenantId, userId, text, FeedbackSubmittedEvent.Source.TELEGRAM, Instant.now()).bonusGranted();
+    }
+
+    public int reviewBonusDays() {
+        return properties.reviewBonusDays();
+    }
+
+    private record Submitted(Subscription subscription, boolean bonusGranted) {
+    }
+
+    private Submitted submit(UUID tenantId, UUID userId, String text, FeedbackSubmittedEvent.Source source,
+                                Instant now) {
         if (feedbackRepository.countByUserIdAndCreatedAtAfter(userId, now.minus(Duration.ofDays(1)))
                 >= MAX_FEEDBACK_PER_DAY) {
             throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "Too many reviews today. Try again tomorrow.")
@@ -80,10 +106,12 @@ public class SubscriptionService {
         feedbackRepository.save(new Feedback(userId, tenantId, review));
 
         Subscription subscription = findOrStart(tenantId);
-        if (subscription.reviewBonusAvailable()) {
+        boolean bonus = subscription.reviewBonusAvailable();
+        if (bonus) {
             subscription.grantReviewBonus(Duration.ofDays(properties.reviewBonusDays()), now);
         }
-        return toResponse(subscription, now);
+        events.publishEvent(new FeedbackSubmittedEvent(userId, tenantId, review, source, bonus));
+        return new Submitted(subscription, bonus);
     }
 
     /**
