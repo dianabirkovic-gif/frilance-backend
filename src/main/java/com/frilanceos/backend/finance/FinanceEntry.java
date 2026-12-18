@@ -7,6 +7,7 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.UUID;
 
@@ -83,6 +84,10 @@ public class FinanceEntry extends TenantScopedEntity {
      */
     @Column(name = "recipient_user_id")
     private UUID recipientUserId;
+
+    /** When the team last e-mailed the client a reminder about this invoice. */
+    @Column(name = "client_reminded_at")
+    private Instant clientRemindedAt;
 
     protected FinanceEntry() {
     }
@@ -208,6 +213,14 @@ public class FinanceEntry extends TenantScopedEntity {
         this.dueDate = dueDate;
         this.invoiceNumber = invoiceNumber;
         this.recipientUserId = recipientUserId;
+    }
+
+    public Instant getClientRemindedAt() {
+        return clientRemindedAt;
+    }
+
+    public void markClientReminded(Instant at) {
+        this.clientRemindedAt = at;
     }
 
     /** The drawer's status stepper, kept separate from a full edit — same shape as a post's status. */

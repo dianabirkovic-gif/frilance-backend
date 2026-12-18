@@ -3,6 +3,7 @@ package com.frilanceos.backend.portal;
 import com.frilanceos.backend.targets.CampaignMetrics;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -29,7 +30,29 @@ public final class PortalDtos {
             boolean contentEnabled,
             boolean targetEnabled,
             List<PortalPostDto> posts,
-            List<PortalCampaignDto> campaigns
+            List<PortalCampaignDto> campaigns,
+            /** The «Оплата» tab: on unless the agency switched its finance section off. */
+            boolean financeEnabled,
+            List<PortalInvoiceDto> invoices,
+            /** How to pay, as the agency wrote it in its settings; null when not filled in. */
+            String paymentDetails
+    ) {
+    }
+
+    /**
+     * One invoice as the client sees it: what, how much, by when, and whether
+     * it is paid. Never the team's description or how the agency books it.
+     * {@code status} is PENDING, OVERDUE or PAID.
+     */
+    public record PortalInvoiceDto(
+            String id,
+            String title,
+            String invoiceNumber,
+            BigDecimal amount,
+            String currency,
+            LocalDate issueDate,
+            LocalDate dueDate,
+            String status
     ) {
     }
 

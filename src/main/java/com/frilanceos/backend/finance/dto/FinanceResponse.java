@@ -108,7 +108,9 @@ public final class FinanceResponse {
              */
             boolean carriedOver,
             /** The team member a payout is paid to, when it is paid to one. */
-            String recipientUserId
+            String recipientUserId,
+            /** When the team last e-mailed the client about this invoice, or null. */
+            java.time.Instant clientRemindedAt
     ) {
     }
 

@@ -103,6 +103,14 @@ public class UserAccount {
     @Column(name = "disabled_sections", nullable = false)
     private String disabledSections = "";
 
+    /** How a client pays this tenant — shown in the client cabinet and the reminder mail. Owner's row only. */
+    @Column(name = "payment_details", length = 2000)
+    private String paymentDetails;
+
+    /** The owner's morning mail about unpaid client invoices. */
+    @Column(name = "payment_reminder_emails", nullable = false)
+    private boolean paymentReminderEmails = true;
+
     protected UserAccount() {
     }
 
@@ -198,6 +206,19 @@ public class UserAccount {
             }
         }
         this.disabledSections = joined.toString();
+    }
+
+    public String getPaymentDetails() {
+        return paymentDetails;
+    }
+
+    public boolean isPaymentReminderEmails() {
+        return paymentReminderEmails;
+    }
+
+    public void updatePaymentSettings(String paymentDetails, boolean paymentReminderEmails) {
+        this.paymentDetails = paymentDetails;
+        this.paymentReminderEmails = paymentReminderEmails;
     }
 
     /** Owner-only, via {@code TeamService#updateAccess} — replaces the whole matrix, not one section. */

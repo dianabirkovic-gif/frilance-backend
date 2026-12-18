@@ -1,6 +1,7 @@
 package com.frilanceos.backend.finance;
 
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -37,4 +38,14 @@ public interface FinanceEntryRepository extends JpaRepository<FinanceEntry, UUID
      */
     List<FinanceEntry> findByOwnerIdAndRecipientUserIdAndTypeAndEntryDateBetween(
             UUID ownerId, UUID recipientUserId, FinanceEntryType type, LocalDate from, LocalDate to);
+
+    /** One client's invoices — the client cabinet's «Оплата» tab. */
+    List<FinanceEntry> findByOwnerIdAndClientIdAndType(UUID ownerId, UUID clientId, FinanceEntryType type);
+
+    /**
+     * Unpaid entries due on any of these days, across every tenant — the
+     * morning reminder job picks the days, so one query serves them all.
+     */
+    List<FinanceEntry> findByTypeAndPaymentStatusAndDueDateIn(FinanceEntryType type, PaymentStatus paymentStatus,
+                                                              Collection<LocalDate> dueDates);
 }

@@ -1,5 +1,8 @@
 package com.frilanceos.backend.portal;
 
+import com.frilanceos.backend.finance.FinanceEntry;
+import com.frilanceos.backend.finance.FinanceEntryRepository;
+import com.frilanceos.backend.finance.FinanceEntryType;
 import com.frilanceos.backend.agency.AgencyConfig;
 import com.frilanceos.backend.agency.AgencyConfigRepository;
 import com.frilanceos.backend.auth.AccessService;
@@ -25,6 +28,7 @@ import com.frilanceos.backend.portal.PortalDtos.PortalMediaDto;
 import com.frilanceos.backend.contentplan.PostMedia;
 import com.frilanceos.backend.contentplan.PostMediaRepository;
 import com.frilanceos.backend.contentplan.PostMediaService;
+import com.frilanceos.backend.portal.PortalDtos.PortalInvoiceDto;
 import com.frilanceos.backend.portal.PortalDtos.PortalPostDto;
 import com.frilanceos.backend.targets.CampaignMetrics;
 import com.frilanceos.backend.targets.TargetCampaign;
@@ -81,6 +85,7 @@ public class ClientPortalService {
     private final UserAccountRepository userAccountRepository;
     private final PostMediaRepository postMediaRepository;
     private final PostMediaService postMediaService;
+    private final FinanceEntryRepository financeEntryRepository;
     private final Clock clock;
 
     public ClientPortalService(ClientPortalLinkRepository linkRepository, ClientRepository clientRepository,
@@ -90,7 +95,9 @@ public class ClientPortalService {
                                TargetCampaignResultRepository resultRepository,
                                AgencyConfigRepository agencyConfigRepository,
                                UserAccountRepository userAccountRepository,
-                               PostMediaRepository postMediaRepository, PostMediaService postMediaService) {
+                               PostMediaRepository postMediaRepository, PostMediaService postMediaService,
+                               FinanceEntryRepository financeEntryRepository) {
+        this.financeEntryRepository = financeEntryRepository;
         this.postMediaRepository = postMediaRepository;
         this.postMediaService = postMediaService;
         this.linkRepository = linkRepository;
@@ -165,8 +172,41 @@ public class ClientPortalService {
 
         List<PortalCampaignDto> campaigns = targetEnabled ? campaignsFor(tenantId, client, from, to) : List.of();
 
+        boolean financeEnabled = !disabled.contains(AppSection.FINANCE);
+        List<PortalInvoiceDto> invoices = financeEnabled ? invoicesFor(tenantId, client, yearMonth) : List.of();
+        String paymentDetails = financeEnabled
+                ? userAccountRepository.findById(tenantId).map(UserAccount::getPaymentDetails).orElse(null)
+                : null;
+
         return new PortalDto(client.getName(), agencyNameOf(tenantId), yearMonth.toString(),
-                contentEnabled, targetEnabled, posts, campaigns);
+                contentEnabled, targetEnabled, posts, campaigns, financeEnabled, invoices, paymentDetails);
+    }
+
+    /**
+     * The client's invoices for the cabinet: everything still unpaid, whatever
+     * month it was issued in, plus what was issued in the month being viewed.
+     * Overdue first, then what is still to pay by its deadline, then paid.
+     */
+    private List<PortalInvoiceDto> invoicesFor(UUID tenantId, Client client, YearMonth month) {
+        LocalDate today = LocalDate.now(clock);
+        return financeEntryRepository.findByOwnerIdAndClientIdAndType(tenantId, client.getId(), FinanceEntryType.INCOME)
+                .stream()
+                .filter(entry -> !entry.isSettled() || YearMonth.from(entry.getEntryDate()).equals(month))
+                .sorted(Comparator
+                        .comparingInt((FinanceEntry entry) -> entry.isOverdue(today) ? 0 : entry.isSettled() ? 2 : 1)
+                        .thenComparing(entry -> entry.isSettled() ? LocalDate.MIN
+                                : entry.getDueDate() != null ? entry.getDueDate() : LocalDate.MAX)
+                        .thenComparing(FinanceEntry::getEntryDate, Comparator.reverseOrder()))
+                .map(entry -> new PortalInvoiceDto(
+                        entry.getId().toString(),
+                        entry.getTitle(),
+                        entry.getInvoiceNumber(),
+                        entry.getAmount(),
+                        entry.getCurrency(),
+                        entry.getEntryDate(),
+                        entry.getDueDate(),
+                        entry.isSettled() ? "PAID" : entry.isOverdue(today) ? "OVERDUE" : "PENDING"))
+                .toList();
     }
 
     /**

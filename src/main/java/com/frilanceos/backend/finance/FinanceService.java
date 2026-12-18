@@ -522,6 +522,7 @@ public class FinanceService {
                 entry.getPaymentMethod().name(),
                 entry.getInvoiceNumber(),
                 !YearMonth.from(entry.getEntryDate()).equals(viewedMonth),
-                entry.getRecipientUserId() != null ? entry.getRecipientUserId().toString() : null);
+                entry.getRecipientUserId() != null ? entry.getRecipientUserId().toString() : null,
+                entry.getClientRemindedAt());
     }
 }
