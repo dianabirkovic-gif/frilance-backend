@@ -46,7 +46,10 @@ public final class CampaignResponse {
             /** Over every day entered so far. */
             MetricsDto totals,
             /** Days with stats entered. */
-            int statDays
+            int statDays,
+            String funnelKey,
+            String funnelOutcome,
+            String funnelNote
     ) {
     }
 

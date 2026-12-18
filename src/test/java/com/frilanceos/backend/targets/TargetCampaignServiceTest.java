@@ -96,6 +96,14 @@ class TargetCampaignServiceTest {
         return campaign;
     }
 
+    private void savedCampaignsGetAnId() {
+        when(campaignRepository.save(any(TargetCampaign.class))).thenAnswer(invocation -> {
+            TargetCampaign saved = invocation.getArgument(0);
+            ReflectionTestUtils.setField(saved, "id", UUID.randomUUID());
+            return saved;
+        });
+    }
+
     private TargetCampaign visibleCampaign(Client client) {
         TargetCampaign campaign = campaignOn(client, CampaignPlatform.META);
         when(campaignRepository.findById(campaign.getId())).thenReturn(Optional.of(campaign));
@@ -122,6 +130,33 @@ class TargetCampaignServiceTest {
                     assertThat(thrown(t).getCode()).isEqualTo(TargetCampaignService.COMPLETED_CLIENT_CODE);
                 });
         verify(campaignRepository, never()).save(any());
+    }
+
+    @Test
+    void aCampaignKeepsItsFunnelAndHowItWent() {
+        Client client = visibleClient(ClientStatus.ACTIVE);
+        savedCampaignsGetAnId();
+
+        var dto = service.createCampaign(owner, new CampaignRequest(client.getId(), "Готель, зима",
+                CampaignPlatform.META, null, LocalDate.now(), null, null, "hotel.direct-booking",
+                FunnelOutcome.PARTLY, "Бронювання є, але дорогі"));
+
+        assertThat(dto.funnelKey()).isEqualTo("hotel.direct-booking");
+        assertThat(dto.funnelOutcome()).isEqualTo("PARTLY");
+        assertThat(dto.funnelNote()).isEqualTo("Бронювання є, але дорогі");
+    }
+
+    @Test
+    void withoutAFunnelThereIsNoOutcome() {
+        Client client = visibleClient(ClientStatus.ACTIVE);
+        savedCampaignsGetAnId();
+
+        var dto = service.createCampaign(owner, new CampaignRequest(client.getId(), "Осінь",
+                CampaignPlatform.META, null, LocalDate.now(), null, null, " ", FunnelOutcome.WORKED, "x"));
+
+        assertThat(dto.funnelKey()).isNull();
+        assertThat(dto.funnelOutcome()).isNull();
+        assertThat(dto.funnelNote()).isNull();
     }
 
     @Test

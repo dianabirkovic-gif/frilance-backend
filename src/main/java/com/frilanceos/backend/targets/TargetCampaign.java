@@ -46,6 +46,17 @@ public class TargetCampaign extends TenantScopedEntity {
     @Column
     private BigDecimal budget;
 
+    /** The library funnel this campaign follows; null when none was picked. */
+    @Column(name = "funnel_key")
+    private String funnelKey;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "funnel_outcome")
+    private FunnelOutcome funnelOutcome;
+
+    @Column(name = "funnel_note")
+    private String funnelNote;
+
     @Column(name = "author_id", updatable = false)
     private UUID authorId;
 
@@ -109,6 +120,26 @@ public class TargetCampaign extends TenantScopedEntity {
 
     public BigDecimal getBudget() {
         return budget;
+    }
+
+    public String getFunnelKey() {
+        return funnelKey;
+    }
+
+    public FunnelOutcome getFunnelOutcome() {
+        return funnelOutcome;
+    }
+
+    public String getFunnelNote() {
+        return funnelNote;
+    }
+
+    /** The funnel and its outcome; a campaign without a funnel has no outcome either. */
+    public void setFunnel(String funnelKey, FunnelOutcome funnelOutcome, String funnelNote) {
+        this.funnelKey = funnelKey;
+        this.funnelOutcome = funnelKey == null ? null : funnelOutcome;
+        this.funnelNote = funnelKey == null ? null : funnelNote;
+        this.updatedAt = Instant.now();
     }
 
     public void update(UUID clientId, String clientName, String name, CampaignPlatform platform,

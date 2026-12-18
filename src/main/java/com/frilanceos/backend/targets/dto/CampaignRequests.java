@@ -2,10 +2,12 @@ package com.frilanceos.backend.targets.dto;
 
 import com.frilanceos.backend.targets.CampaignPlatform;
 import com.frilanceos.backend.targets.CampaignStatus;
+import com.frilanceos.backend.targets.FunnelOutcome;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
@@ -27,8 +29,17 @@ public final class CampaignRequests {
             CampaignStatus status,
             @NotNull LocalDate startDate,
             LocalDate endDate,
-            @PositiveOrZero BigDecimal budget
+            @PositiveOrZero BigDecimal budget,
+            /** A funnel from the library, by its id; null for none. */
+            @Pattern(regexp = "^[a-z0-9.-]{1,64}$") String funnelKey,
+            FunnelOutcome funnelOutcome,
+            @Size(max = 500) String funnelNote
     ) {
+        /** A campaign without a funnel. */
+        public CampaignRequest(UUID clientId, String name, CampaignPlatform platform, CampaignStatus status,
+                               LocalDate startDate, LocalDate endDate, BigDecimal budget) {
+            this(clientId, name, platform, status, startDate, endDate, budget, null, null, null);
+        }
     }
 
     /**

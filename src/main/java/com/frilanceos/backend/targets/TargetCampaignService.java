@@ -120,6 +120,7 @@ public class TargetCampaignService {
                 request.platform(), request.status() != null ? request.status() : CampaignStatus.ACTIVE,
                 request.startDate(), request.endDate(), request.budget(),
                 currentUser.getUserId(), authorNameOf(currentUser));
+        campaign.setFunnel(blankToNull(request.funnelKey()), request.funnelOutcome(), blankToNull(request.funnelNote()));
         campaignRepository.save(campaign);
         return toDto(campaign, List.of(), List.of());
     }
@@ -136,6 +137,7 @@ public class TargetCampaignService {
         campaign.update(client.getId(), client.getName(), request.name().trim(), request.platform(),
                 request.status() != null ? request.status() : campaign.getStatus(),
                 request.startDate(), request.endDate(), request.budget());
+        campaign.setFunnel(blankToNull(request.funnelKey()), request.funnelOutcome(), blankToNull(request.funnelNote()));
         return toDto(campaign,
                 statRepository.findByOwnerIdAndCampaignIdOrderByStatDateDesc(campaign.getOwnerId(), campaign.getId()),
                 resultRepository.findByOwnerIdAndCampaignIdOrderByPeriodToDesc(campaign.getOwnerId(),
@@ -488,7 +490,14 @@ public class TargetCampaignService {
                 campaign.getEndDate(),
                 campaign.getBudget(),
                 toMetrics(CampaignMetrics.of(stats, results)),
-                stats.size());
+                stats.size(),
+                campaign.getFunnelKey(),
+                campaign.getFunnelOutcome() == null ? null : campaign.getFunnelOutcome().name(),
+                campaign.getFunnelNote());
+    }
+
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
     }
 
     private static MetricsDto toMetrics(CampaignMetrics m) {
