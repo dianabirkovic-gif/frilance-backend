@@ -26,6 +26,18 @@ spring:
       # creatives route too (see the Caddyfile).
       max-file-size: 100MB
       max-request-size: 101MB
+  mail:
+    # SMTP server for outgoing mail (password reset). Host, port, username and
+    # password come from SPRING_MAIL_HOST / _PORT / _USERNAME / _PASSWORD; with no
+    # host nothing is delivered. Port 587 with STARTTLS is what most mail
+    # services expect.
+    port: ${SPRING_MAIL_PORT:587}
+    properties:
+      mail.smtp.auth: ${MAIL_SMTP_AUTH:true}
+      mail.smtp.starttls.enable: ${MAIL_SMTP_STARTTLS:true}
+      mail.smtp.connectiontimeout: 10000
+      mail.smtp.timeout: 10000
+      mail.smtp.writetimeout: 10000
   flyway:
     enabled: true
     # Schema only. Demo seed data lives in db/dev-seed and is added to the
