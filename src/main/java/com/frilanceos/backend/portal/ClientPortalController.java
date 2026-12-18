@@ -3,7 +3,9 @@ package com.frilanceos.backend.portal;
 import com.frilanceos.backend.portal.PortalDtos.DecisionRequest;
 import com.frilanceos.backend.portal.PortalDtos.PortalDto;
 import com.frilanceos.backend.portal.PortalDtos.PortalPostDto;
+import com.frilanceos.backend.contentplan.PostMediaController;
 import jakarta.validation.Valid;
+import org.springframework.core.io.Resource;
 import java.util.UUID;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -32,6 +34,16 @@ public class ClientPortalController {
     public ResponseEntity<PortalDto> view(@PathVariable String token,
                                           @RequestParam(required = false) String month) {
         return ResponseEntity.ok(portalService.view(token, month));
+    }
+
+    /**
+     * A post's picture or video. Opened straight from the page (an img or video
+     * tag), so no token header: the link in the path is the access, as for the
+     * rest of the cabinet. Short private caching keeps scrolling smooth.
+     */
+    @GetMapping("/media/{mediaId}")
+    public ResponseEntity<Resource> media(@PathVariable String token, @PathVariable UUID mediaId) {
+        return PostMediaController.serve(portalService.media(token, mediaId), "private, max-age=300");
     }
 
     @PostMapping("/posts/{postId}/decision")

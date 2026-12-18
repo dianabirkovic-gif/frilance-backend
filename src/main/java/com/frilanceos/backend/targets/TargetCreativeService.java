@@ -226,7 +226,7 @@ public class TargetCreativeService {
     }
 
     /** Only the last path segment, whatever separator the client's OS used; no control characters. */
-    static String displayName(String original) {
+    public static String displayName(String original) {
         String name = original == null ? "" : original;
         name = name.substring(Math.max(name.lastIndexOf('/'), name.lastIndexOf('\\')) + 1).strip();
         if (name.isEmpty()) {

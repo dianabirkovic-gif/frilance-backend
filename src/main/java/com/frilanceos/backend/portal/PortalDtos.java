@@ -43,8 +43,13 @@ public final class PortalDtos {
             List<String> platforms,
             String caption,
             String clientDecision,
-            String clientComment
+            String clientComment,
+            /** Pictures and videos, in carousel order; bytes at {@code /api/v1/portal/{token}/media/{id}}. */
+            List<PortalMediaDto> media
     ) {
+    }
+
+    public record PortalMediaDto(String id, String kind, String name) {
     }
 
     /** One campaign with its numbers for the month — the client's own ad money and results, nothing of the agency's. */

@@ -54,6 +54,7 @@ public class ClientTrashService {
     private final ClientAttachmentsService clientAttachmentsService;
     private final TargetCreativeService targetCreativeService;
     private final PostRepository postRepository;
+    private final com.frilanceos.backend.contentplan.PostMediaService postMediaService;
     private final UserAccountRepository userAccountRepository;
     private final AccessService accessService;
     private final TransactionTemplate transactionTemplate;
@@ -62,6 +63,7 @@ public class ClientTrashService {
     public ClientTrashService(ClientVisibility clientVisibility, TrashedClientRepository trashedClientRepository,
                               ClientAttachmentsService clientAttachmentsService,
                               TargetCreativeService targetCreativeService, PostRepository postRepository,
+                              com.frilanceos.backend.contentplan.PostMediaService postMediaService,
                               UserAccountRepository userAccountRepository, AccessService accessService,
                               PlatformTransactionManager transactionManager,
                               @Value("${app.trash.retention-days:30}") int retentionDays) {
@@ -70,6 +72,7 @@ public class ClientTrashService {
         this.clientAttachmentsService = clientAttachmentsService;
         this.targetCreativeService = targetCreativeService;
         this.postRepository = postRepository;
+        this.postMediaService = postMediaService;
         this.userAccountRepository = userAccountRepository;
         this.accessService = accessService;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
@@ -150,6 +153,7 @@ public class ClientTrashService {
     private void purgeOne(TrashedClient trashed) {
         clientAttachmentsService.deleteStoredFilesOf(trashed.getOwnerId(), trashed.getId());
         targetCreativeService.deleteStoredFilesOf(trashed.getOwnerId(), trashed.getId());
+        postMediaService.deleteStoredFilesOf(trashed.getOwnerId(), trashed.getId());
         postRepository.deleteByOwnerIdAndClientId(trashed.getOwnerId(), trashed.getId());
         trashedClientRepository.delete(trashed);
     }

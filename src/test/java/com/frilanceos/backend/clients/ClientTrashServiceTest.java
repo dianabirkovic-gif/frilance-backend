@@ -52,6 +52,8 @@ class ClientTrashServiceTest {
     @Mock
     private TargetCreativeService targetCreativeService;
     @Mock
+    private com.frilanceos.backend.contentplan.PostMediaService postMediaService;
+    @Mock
     private PostRepository postRepository;
     @Mock
     private UserAccountRepository userAccountRepository;
@@ -69,7 +71,7 @@ class ClientTrashServiceTest {
     void setUp() {
         service = new ClientTrashService(new ClientVisibility(clientRepository, clientAssigneeRepository),
                 trashedClientRepository, clientAttachmentsService, targetCreativeService, postRepository,
-                userAccountRepository, accessService, transactionManager, RETENTION_DAYS);
+                postMediaService, userAccountRepository, accessService, transactionManager, RETENTION_DAYS);
         TenantContext.set(tenantId, tenantId);
     }
 

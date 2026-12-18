@@ -21,6 +21,10 @@ import com.frilanceos.backend.portal.PortalDtos.DecisionRequest;
 import com.frilanceos.backend.portal.PortalDtos.PortalCampaignDto;
 import com.frilanceos.backend.portal.PortalDtos.PortalDto;
 import com.frilanceos.backend.portal.PortalDtos.PortalLinkDto;
+import com.frilanceos.backend.portal.PortalDtos.PortalMediaDto;
+import com.frilanceos.backend.contentplan.PostMedia;
+import com.frilanceos.backend.contentplan.PostMediaRepository;
+import com.frilanceos.backend.contentplan.PostMediaService;
 import com.frilanceos.backend.portal.PortalDtos.PortalPostDto;
 import com.frilanceos.backend.targets.CampaignMetrics;
 import com.frilanceos.backend.targets.TargetCampaign;
@@ -75,6 +79,8 @@ public class ClientPortalService {
     private final TargetCampaignResultRepository resultRepository;
     private final AgencyConfigRepository agencyConfigRepository;
     private final UserAccountRepository userAccountRepository;
+    private final PostMediaRepository postMediaRepository;
+    private final PostMediaService postMediaService;
     private final Clock clock;
 
     public ClientPortalService(ClientPortalLinkRepository linkRepository, ClientRepository clientRepository,
@@ -83,7 +89,10 @@ public class ClientPortalService {
                                TargetCampaignStatRepository statRepository,
                                TargetCampaignResultRepository resultRepository,
                                AgencyConfigRepository agencyConfigRepository,
-                               UserAccountRepository userAccountRepository) {
+                               UserAccountRepository userAccountRepository,
+                               PostMediaRepository postMediaRepository, PostMediaService postMediaService) {
+        this.postMediaRepository = postMediaRepository;
+        this.postMediaService = postMediaService;
         this.linkRepository = linkRepository;
         this.clientRepository = clientRepository;
         this.clientVisibility = clientVisibility;
@@ -253,7 +262,34 @@ public class ClientPortalService {
                 post.getPlatforms().stream().map(Enum::name).toList(),
                 post.getCaption(),
                 post.getClientDecision() != null ? post.getClientDecision().name() : null,
-                post.getClientComment());
+                post.getClientComment(),
+                post.getMedia().stream()
+                        .map(media -> new PortalMediaDto(media.getId().toString(), media.getKind().name(),
+                                media.getOriginalName()))
+                        .toList());
+    }
+
+    /**
+     * A picture or video of a post the link may show: the link's own client,
+     * a status the client sees, and the Content section switched on. Anything
+     * else is the same 404, so a guessed id tells nothing.
+     */
+    @Transactional(readOnly = true)
+    public PostMediaService.Content media(String token, UUID mediaId) {
+        ClientPortalLink link = findLinkOrThrow(token);
+        Client client = findClientOrThrow(link);
+        if (accessService.disabledSectionsOf(link.getOwnerId()).contains(AppSection.CONTENT)) {
+            throw ApiException.notFound("File not found");
+        }
+        PostMedia media = postMediaRepository.findById(mediaId)
+                .filter(candidate -> candidate.getOwnerId().equals(link.getOwnerId())
+                        && candidate.getClientId().equals(client.getId()))
+                .orElseThrow(() -> ApiException.notFound("File not found"));
+        postRepository.findById(media.getPostId())
+                .filter(post -> post.getClientId().equals(client.getId())
+                        && VISIBLE_STATUSES.contains(post.getStatus()))
+                .orElseThrow(() -> ApiException.notFound("File not found"));
+        return postMediaService.contentOf(media);
     }
 
     private static PortalLinkDto toLinkDto(ClientPortalLink link) {

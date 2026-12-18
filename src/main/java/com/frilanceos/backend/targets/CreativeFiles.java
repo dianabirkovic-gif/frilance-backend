@@ -14,16 +14,16 @@ import java.util.Optional;
  * script — and a file whose name says {@code .png} but whose bytes are HTML is
  * refused rather than stored under a harmless-looking type.
  */
-final class CreativeFiles {
+public final class CreativeFiles {
 
     /** Images stay small; video gets its own, larger, bound. */
-    static final long MAX_IMAGE_BYTES = 10L * 1024 * 1024;
-    static final long MAX_VIDEO_BYTES = 100L * 1024 * 1024;
+    public static final long MAX_IMAGE_BYTES = 10L * 1024 * 1024;
+    public static final long MAX_VIDEO_BYTES = 100L * 1024 * 1024;
 
     /** How many leading bytes the signature checks need. */
-    static final int HEADER_BYTES = 16;
+    public static final int HEADER_BYTES = 16;
 
-    record Type(CreativeKind kind, String contentType) {
+    public record Type(CreativeKind kind, String contentType) {
     }
 
     private static final Map<String, Type> BY_EXTENSION = Map.of(
@@ -45,7 +45,7 @@ final class CreativeFiles {
     }
 
     /** The type for this name when both its extension is allowed and the bytes match it. */
-    static Optional<Type> verified(String name, byte[] header) {
+    public static Optional<Type> verified(String name, byte[] header) {
         String ext = extensionOf(name);
         Type type = BY_EXTENSION.get(ext);
         if (type == null || !matchesSignature(ext, header)) {
@@ -54,7 +54,7 @@ final class CreativeFiles {
         return Optional.of(type);
     }
 
-    static long maxBytes(CreativeKind kind) {
+    public static long maxBytes(CreativeKind kind) {
         return kind == CreativeKind.VIDEO ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES;
     }
 

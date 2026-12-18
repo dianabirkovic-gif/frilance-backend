@@ -56,6 +56,8 @@ class ContentPlanServiceTest {
     private AccessService accessService;
     @Mock
     private UserAccountRepository userAccountRepository;
+    @Mock
+    private com.frilanceos.backend.common.storage.FileStorage fileStorage;
 
     private ContentPlanService contentPlanService;
 
@@ -66,7 +68,7 @@ class ContentPlanServiceTest {
     void setUp() {
         contentPlanService = new ContentPlanService(postRepository,
                 new ClientVisibility(clientRepository, clientAssigneeRepository), accessService,
-                userAccountRepository);
+                userAccountRepository, fileStorage);
         TenantContext.set(tenantId, tenantId);
     }
 

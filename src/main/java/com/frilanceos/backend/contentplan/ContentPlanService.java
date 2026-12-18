@@ -9,10 +9,12 @@ import com.frilanceos.backend.clients.ClientStatus;
 import com.frilanceos.backend.clients.ClientVisibility;
 import com.frilanceos.backend.common.exception.ApiException;
 import com.frilanceos.backend.common.security.SecurityUser;
+import com.frilanceos.backend.common.storage.FileStorage;
 import com.frilanceos.backend.common.tenant.TenantContext;
 import com.frilanceos.backend.contentplan.dto.ContentPlanResponse.ContentPlanClientDto;
 import com.frilanceos.backend.contentplan.dto.ContentPlanResponse.ContentPlanDto;
 import com.frilanceos.backend.contentplan.dto.ContentPlanResponse.PostDto;
+import com.frilanceos.backend.contentplan.dto.ContentPlanResponse.PostMediaDto;
 import com.frilanceos.backend.contentplan.dto.CreatePostRequest;
 import com.frilanceos.backend.contentplan.dto.UpdatePostRatingRequest;
 import com.frilanceos.backend.contentplan.dto.UpdatePostRequest;
@@ -55,9 +57,12 @@ public class ContentPlanService {
     private final ClientVisibility clientVisibility;
     private final AccessService accessService;
     private final UserAccountRepository userAccountRepository;
+    private final FileStorage fileStorage;
 
     public ContentPlanService(PostRepository postRepository, ClientVisibility clientVisibility,
-                               AccessService accessService, UserAccountRepository userAccountRepository) {
+                               AccessService accessService, UserAccountRepository userAccountRepository,
+                               FileStorage fileStorage) {
+        this.fileStorage = fileStorage;
         this.postRepository = postRepository;
         this.clientVisibility = clientVisibility;
         this.accessService = accessService;
@@ -186,7 +191,10 @@ public class ContentPlanService {
     @Transactional
     public void deletePost(SecurityUser currentUser, UUID postId) {
         accessService.requireEdit(currentUser, AppSection.CONTENT);
-        postRepository.delete(findVisibleOrThrow(currentUser, postId));
+        Post post = findVisibleOrThrow(currentUser, postId);
+        // The media rows go with the post (ON DELETE CASCADE); their bytes must go too.
+        post.getMedia().forEach(media -> StoredFiles.deleteAfterCommit(fileStorage, media.getStorageKey()));
+        postRepository.delete(post);
     }
 
     /**
@@ -256,6 +264,12 @@ public class ContentPlanService {
                 post.getCaption(),
                 post.getClientDecision() != null ? post.getClientDecision().name() : null,
                 post.getClientComment(),
-                post.getClientDecidedAt());
+                post.getClientDecidedAt(),
+                post.getMedia().stream().map(ContentPlanService::toMediaDto).toList());
+    }
+
+    public static PostMediaDto toMediaDto(PostMedia media) {
+        return new PostMediaDto(media.getId().toString(), media.getKind().name(), media.getOriginalName(),
+                media.getContentType(), media.getSizeBytes());
     }
 }

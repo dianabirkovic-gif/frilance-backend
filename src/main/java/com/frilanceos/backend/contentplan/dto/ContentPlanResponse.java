@@ -73,7 +73,20 @@ public final class ContentPlanResponse {
             /** The client's latest answer from their cabinet: APPROVED, CHANGES_REQUESTED or null. */
             String clientDecision,
             String clientComment,
-            java.time.Instant clientDecidedAt
+            java.time.Instant clientDecidedAt,
+            /** Pictures and videos, in carousel order. */
+            List<PostMediaDto> media
+    ) {
+    }
+
+    /** One picture or video on a post; its bytes are at {@code .../posts/{postId}/media/{id}/content}. */
+    public record PostMediaDto(
+            String id,
+            /** IMAGE or VIDEO. */
+            String kind,
+            String name,
+            String contentType,
+            long sizeBytes
     ) {
     }
 }

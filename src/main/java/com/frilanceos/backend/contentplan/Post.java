@@ -5,11 +5,16 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.OneToMany;
+import jakarta.persistence.OrderBy;
 import jakarta.persistence.Table;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import org.hibernate.annotations.BatchSize;
 
 /**
  * FR-08. One planned publication for one client on one date.
@@ -97,6 +102,18 @@ public class Post extends TenantScopedEntity {
 
     @Column(name = "client_decided_at")
     private Instant clientDecidedAt;
+
+    /**
+     * Pictures and videos, read-only from here: {@link PostMediaService} adds
+     * and removes rows on their own, and the rows go with the post
+     * (ON DELETE CASCADE). Batched so a month of posts loads in a few queries.
+     */
+    @OneToMany(fetch = jakarta.persistence.FetchType.LAZY)
+    @JoinColumn(name = "post_id", insertable = false, updatable = false)
+    @OrderBy("position ASC, createdAt ASC")
+    @BatchSize(size = 100)
+    @org.hibernate.annotations.OnDelete(action = org.hibernate.annotations.OnDeleteAction.CASCADE)
+    private List<PostMedia> media = new ArrayList<>();
 
     protected Post() {
     }
@@ -241,5 +258,9 @@ public class Post extends TenantScopedEntity {
     /** {@code null} clears the rating — the mockup's "скинути" affordance. */
     public void rate(Integer rating) {
         this.rating = rating;
+    }
+
+    public List<PostMedia> getMedia() {
+        return media;
     }
 }
