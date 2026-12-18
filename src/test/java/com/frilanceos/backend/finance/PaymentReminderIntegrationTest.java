@@ -90,6 +90,8 @@ class PaymentReminderIntegrationTest {
                 Map.of("paymentDetails", "  IBAN UA00 0000 0000\nФОП Тестова  ", "reminderEmails", true)).getBody();
         assertThat(settings).containsEntry("paymentDetails", "IBAN UA00 0000 0000\nФОП Тестова")
                 .containsEntry("reminderEmails", true);
+        // The invoice PDF says who it is from: with no agency name set, the owner's own name.
+        assertThat((String) settings.get("issuerName")).isNotBlank();
 
         String clientId = (String) post(headers, "/api/v1/clients", Map.of(
                 "name", "Кав'ярня", "status", "ACTIVE", "contactName", "Олена",

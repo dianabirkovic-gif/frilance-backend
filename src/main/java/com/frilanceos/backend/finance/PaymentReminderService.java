@@ -48,7 +48,11 @@ public class PaymentReminderService {
     private static final Locale UK = Locale.forLanguageTag("uk-UA");
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd.MM.yyyy");
 
-    public record PaymentSettings(String paymentDetails, boolean reminderEmails) {
+    /**
+     * {@code issuerName}: who the invoice PDF says it is from (the agency's name,
+     * else the owner's). Read-only: ignored when the owner saves the settings.
+     */
+    public record PaymentSettings(String paymentDetails, boolean reminderEmails, String issuerName) {
     }
 
     public record ReminderSent(String sentTo, Instant remindedAt) {
@@ -86,7 +90,8 @@ public class PaymentReminderService {
     public PaymentSettings getSettings(SecurityUser currentUser) {
         accessService.requireView(currentUser, AppSection.FINANCE);
         UserAccount owner = ownerOf(currentUser.getTenantId());
-        return new PaymentSettings(owner.getPaymentDetails(), owner.isPaymentReminderEmails());
+        return new PaymentSettings(owner.getPaymentDetails(), owner.isPaymentReminderEmails(),
+                agencyNameOf(currentUser.getTenantId(), owner));
     }
 
     @Transactional
@@ -103,7 +108,8 @@ public class PaymentReminderService {
         }
         UserAccount owner = ownerOf(currentUser.getTenantId());
         owner.updatePaymentSettings(details, request.reminderEmails());
-        return new PaymentSettings(owner.getPaymentDetails(), owner.isPaymentReminderEmails());
+        return new PaymentSettings(owner.getPaymentDetails(), owner.isPaymentReminderEmails(),
+                agencyNameOf(currentUser.getTenantId(), owner));
     }
 
     // ---- The «Нагадати клієнту» button ----
