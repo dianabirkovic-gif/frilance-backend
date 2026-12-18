@@ -44,6 +44,13 @@ app:
     # own variables (SPRING_MAIL_HOST, SPRING_MAIL_PORT, SPRING_MAIL_USERNAME,
     # SPRING_MAIL_PASSWORD); with no SPRING_MAIL_HOST nothing is delivered.
     from: ${MAIL_FROM:}
+  billing:
+    # Monthly prices in hryvnias, free trial and the bonus for a review, in days.
+    # The terms of use quote the same numbers: change both together.
+    freelancer-price-uah: ${BILLING_FREELANCER_PRICE_UAH:299}
+    agency-price-uah: ${BILLING_AGENCY_PRICE_UAH:699}
+    trial-days: ${BILLING_TRIAL_DAYS:14}
+    review-bonus-days: ${BILLING_REVIEW_BONUS_DAYS:14}
   trash:
     # How long a deleted client stays recoverable. After this the daily purge deletes it for good
     # (and its files from disk); until then «Відновити» brings it back exactly as it was.

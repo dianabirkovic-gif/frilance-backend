@@ -5,6 +5,7 @@ import com.frilanceos.backend.auth.dto.ClaimInviteRequest;
 import com.frilanceos.backend.auth.dto.CurrentUserResponse;
 import com.frilanceos.backend.auth.dto.LoginRequest;
 import com.frilanceos.backend.auth.dto.RegisterRequest;
+import com.frilanceos.backend.billing.SubscriptionService;
 import com.frilanceos.backend.common.exception.ApiException;
 import com.frilanceos.backend.common.security.JwtService;
 import com.frilanceos.backend.common.security.SecurityUser;
@@ -30,6 +31,7 @@ public class AuthService {
     private final JwtService jwtService;
     private final AccessService accessService;
     private final LoginThrottle loginThrottle;
+    private final SubscriptionService subscriptionService;
 
     /**
      * A real bcrypt hash of a value nobody knows, compared against whenever
@@ -41,12 +43,14 @@ public class AuthService {
     private final String decoyHash;
 
     public AuthService(UserAccountRepository userAccountRepository, PasswordEncoder passwordEncoder,
-                        JwtService jwtService, AccessService accessService, LoginThrottle loginThrottle) {
+                        JwtService jwtService, AccessService accessService, LoginThrottle loginThrottle,
+                        SubscriptionService subscriptionService) {
         this.userAccountRepository = userAccountRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
         this.accessService = accessService;
         this.loginThrottle = loginThrottle;
+        this.subscriptionService = subscriptionService;
         this.decoyHash = passwordEncoder.encode(UUID.randomUUID().toString());
     }
 
@@ -89,6 +93,7 @@ public class AuthService {
             // Two simultaneous registrations passed the check above; the unique index decided.
             throw ApiException.conflict("Email is already registered");
         }
+        subscriptionService.startTrial(user);
 
         return toAuthResponse(user);
     }
