@@ -16,6 +16,10 @@ spring:
         format_sql: true
 
 app:
+  public-url: ${APP_PUBLIC_URL:http://localhost:5173}
+  mail:
+    # Local only: prints mail bodies (e.g. a reset link) to the console.
+    log-body: true
   jwt:
     # Decodes to "change-me-to-a-real-base64-secret-before-any-real-use";
     # local use only.

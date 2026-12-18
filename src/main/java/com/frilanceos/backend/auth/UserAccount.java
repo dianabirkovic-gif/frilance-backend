@@ -172,6 +172,11 @@ public class UserAccount {
     }
 
     /** Called by {@code AuthService#claimInvite} — sets a real password, flips the account to ACTIVE, and burns the invite token so it can't be reused. */
+    /** Password reset (see {@code PasswordResetService}); the account's status is left as it is. */
+    public void changePassword(String passwordHash) {
+        this.passwordHash = passwordHash;
+    }
+
     public void activate(String passwordHash) {
         this.passwordHash = passwordHash;
         this.status = UserStatus.ACTIVE;
