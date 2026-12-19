@@ -107,6 +107,12 @@ management:
     web:
       exposure:
         include: health
+  health:
+    mail:
+      # A mail service that is down, or not set up yet, must not mark the whole site DOWN:
+      # Docker would call the backend unhealthy and the deploy script would wait forever.
+      # Mail failures are logged where a letter is sent.
+      enabled: false
 
 logging:
   level:
