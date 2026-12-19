@@ -1,5 +1,6 @@
 package com.frilanceos.backend.portal;
 
+import com.frilanceos.backend.clientwork.ClientWorkDtos.ClientRequestDto;
 import com.frilanceos.backend.targets.CampaignMetrics;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
@@ -35,7 +36,11 @@ public final class PortalDtos {
             boolean financeEnabled,
             List<PortalInvoiceDto> invoices,
             /** How to pay, as the agency wrote it in its settings; null when not filled in. */
-            String paymentDetails
+            String paymentDetails,
+            /** «Домовленості» as the agency wrote them; null when nothing is written. */
+            String agreements,
+            /** The client's own «Новий запит» list, newest first, with where each one stands. */
+            List<ClientRequestDto> requests
     ) {
     }
 

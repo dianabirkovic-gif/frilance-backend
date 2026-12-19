@@ -157,6 +157,72 @@ class ClientPortalIntegrationTest {
                 .isEqualTo(HttpStatus.NOT_FOUND);
     }
 
+    /**
+     * «Новий запит» and «Домовленості»: the client sends an urgent request from the cabinet, the
+     * team sees it on the client and at the top of «На сьогодні» and works it through, and the
+     * agreements the team writes show in the cabinet read-only.
+     */
+    @Test
+    @SuppressWarnings("unchecked")
+    void clientSendsARequestTheTeamWorksItAndTheAgreementsShowInTheCabinet() {
+        AuthResponse auth = restTemplate.postForObject(url("/api/v1/auth/register"),
+                new RegisterRequest("requests-" + UUID.randomUUID() + "@example.com", "password123",
+                        "Агенція", WorkMode.AGENCY),
+                AuthResponse.class);
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBearerAuth(auth.accessToken());
+        String clientId = (String) post(headers, "/api/v1/clients", Map.of(
+                "name", "Ресторан Віче", "status", "ACTIVE", "contactName", "Олена",
+                "contactPhone", "+380000000000", "contactEmail", "viche@example.com")).get("id");
+        String token = (String) post(headers, "/api/v1/clients/" + clientId + "/portal-link", Map.of()).get("token");
+
+        // An empty request is refused; a real one lands as NEW.
+        ResponseEntity<String> empty = restTemplate.exchange(url("/api/v1/portal/" + token + "/requests"),
+                HttpMethod.POST, new HttpEntity<>(Map.of("title", "  ", "urgent", true)), String.class);
+        assertThat(empty.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        ResponseEntity<Map> created = restTemplate.exchange(url("/api/v1/portal/" + token + "/requests"),
+                HttpMethod.POST, new HttpEntity<>(Map.of("title", "Банер про пошук персоналу",
+                        "details", "Шукаємо офіціантів, запустити рекламу до п'ятниці", "urgent", true)), Map.class);
+        assertThat(created.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        String requestId = (String) created.getBody().get("id");
+        assertThat(created.getBody().get("status")).isEqualTo("NEW");
+
+        // The team sees it on the client and, being urgent, at the top of «На сьогодні».
+        ResponseEntity<List> onClient = restTemplate.exchange(url("/api/v1/clients/" + clientId + "/requests"),
+                HttpMethod.GET, new HttpEntity<>(headers), List.class);
+        assertThat(onClient.getBody()).hasSize(1);
+        Map<String, Object> dashboard = get(headers, "/api/v1/dashboard/overview");
+        List<Map<String, Object>> today = (List<Map<String, Object>>) dashboard.get("today");
+        assertThat(today).isNotEmpty();
+        assertThat(today.get(0).get("kind")).isEqualTo("CLIENT_REQUEST");
+        assertThat(today.get(0).get("title")).isEqualTo("Банер про пошук персоналу");
+        assertThat(today.get(0).get("detail")).isEqualTo("URGENT");
+
+        // Done: it leaves «На сьогодні», and the client sees where it stands.
+        ResponseEntity<Map> done = restTemplate.exchange(url("/api/v1/client-requests/" + requestId),
+                HttpMethod.PATCH, new HttpEntity<>(Map.of("status", "DONE"), headers), Map.class);
+        assertThat(done.getBody().get("status")).isEqualTo("DONE");
+        today = (List<Map<String, Object>>) get(headers, "/api/v1/dashboard/overview").get("today");
+        assertThat(today).noneMatch(item -> "CLIENT_REQUEST".equals(item.get("kind")));
+
+        // Agreements: written by the team, shown in the cabinet; blank clears them.
+        ResponseEntity<Map> saved = restTemplate.exchange(url("/api/v1/clients/" + clientId + "/agreement"),
+                HttpMethod.PUT, new HttpEntity<>(Map.of("text", "Сторіс на тиждень наперед, щопонеділка"), headers),
+                Map.class);
+        assertThat(saved.getBody().get("text")).isEqualTo("Сторіс на тиждень наперед, щопонеділка");
+        Map<String, Object> cabinet = get(new HttpHeaders(), "/api/v1/portal/" + token);
+        assertThat(cabinet.get("agreements")).isEqualTo("Сторіс на тиждень наперед, щопонеділка");
+        List<Map<String, Object>> requests = (List<Map<String, Object>>) cabinet.get("requests");
+        assertThat(requests).singleElement().satisfies(r -> assertThat(r.get("status")).isEqualTo("DONE"));
+        restTemplate.exchange(url("/api/v1/clients/" + clientId + "/agreement"), HttpMethod.PUT,
+                new HttpEntity<>(Map.of("text", " "), headers), Map.class);
+        assertThat(get(new HttpHeaders(), "/api/v1/portal/" + token).get("agreements")).isNull();
+
+        // The cabinet can't touch the team's endpoints.
+        assertThat(restTemplate.exchange(url("/api/v1/clients/" + clientId + "/agreement"), HttpMethod.PUT,
+                new HttpEntity<>(Map.of("text", "хак")), String.class).getStatusCode().is4xxClientError()).isTrue();
+    }
+
     @SuppressWarnings("unchecked")
     private Map<String, Object> get(HttpHeaders headers, String path) {
         ResponseEntity<Map> response = restTemplate.exchange(url(path), HttpMethod.GET,

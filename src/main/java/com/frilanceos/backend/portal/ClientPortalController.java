@@ -1,5 +1,7 @@
 package com.frilanceos.backend.portal;
 
+import com.frilanceos.backend.clientwork.ClientWorkDtos.ClientRequestDto;
+import com.frilanceos.backend.clientwork.ClientWorkDtos.NewClientRequest;
 import com.frilanceos.backend.portal.PortalDtos.DecisionRequest;
 import com.frilanceos.backend.portal.PortalDtos.PortalDto;
 import com.frilanceos.backend.portal.PortalDtos.PortalPostDto;
@@ -7,6 +9,7 @@ import com.frilanceos.backend.contentplan.PostMediaController;
 import jakarta.validation.Valid;
 import org.springframework.core.io.Resource;
 import java.util.UUID;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -50,5 +53,11 @@ public class ClientPortalController {
     public ResponseEntity<PortalPostDto> decide(@PathVariable String token, @PathVariable UUID postId,
                                                 @Valid @RequestBody DecisionRequest request) {
         return ResponseEntity.ok(portalService.decide(token, postId, request));
+    }
+
+    @PostMapping("/requests")
+    public ResponseEntity<ClientRequestDto> newRequest(@PathVariable String token,
+                                                       @Valid @RequestBody NewClientRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(portalService.createRequest(token, request));
     }
 }

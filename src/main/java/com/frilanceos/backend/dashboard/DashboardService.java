@@ -49,6 +49,8 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.time.ZoneId;
+import com.frilanceos.backend.clientwork.ClientWorkService;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -82,6 +84,8 @@ public class DashboardService {
     private final EventLogEntryRepository eventLogEntryRepository;
     private final AccessService accessService;
     private final ClientVisibility clientVisibility;
+    private final ClientWorkService clientWorkService;
+    private static final ZoneId KYIV = ZoneId.of("Europe/Kyiv");
     private final TargetTaskRepository targetTaskRepository;
 
     public DashboardService(ClientRepository clientRepository,
@@ -92,7 +96,9 @@ public class DashboardService {
                              EventLogEntryRepository eventLogEntryRepository,
                              AccessService accessService,
                              ClientVisibility clientVisibility,
-                             TargetTaskRepository targetTaskRepository) {
+                             TargetTaskRepository targetTaskRepository,
+                             ClientWorkService clientWorkService) {
+        this.clientWorkService = clientWorkService;
         this.clientRepository = clientRepository;
         this.postRepository = postRepository;
         this.financeEntryRepository = financeEntryRepository;
@@ -149,7 +155,8 @@ public class DashboardService {
     private static final int TODAY_LIMIT = 20;
     private static final int OVERDUE_LOOKBACK_DAYS = 30;
     private static final List<String> WHEN_ORDER = List.of("OVERDUE", "TODAY", "TOMORROW");
-    private static final List<String> KIND_ORDER = List.of("PAYMENT", "APPROVAL", "PUBLICATION", "TARGET_TASK");
+    private static final List<String> KIND_ORDER =
+            List.of("CLIENT_REQUEST", "PAYMENT", "APPROVAL", "PUBLICATION", "TARGET_TASK");
 
     /**
      * The «На сьогодні» block: overdue first, then today, then tomorrow.
@@ -205,6 +212,28 @@ public class DashboardService {
                             List.of())));
         }
 
+        // «Новий запит» from a client's cabinet: on the list until someone marks it done. Urgent ones
+        // read as overdue so they sit at the very top; the date is when the client sent it.
+        if (access.canView(AppSection.CLIENTS)) {
+            List<Client> clients = clientVisibility.visibleClients(currentUser);
+            Map<UUID, String> clientNames = clients.stream().collect(Collectors.toMap(Client::getId, Client::getName));
+            clientWorkService.openRequests(tenantId, clientNames.keySet()).forEach(request -> {
+                LocalDate sent = LocalDate.ofInstant(request.getCreatedAt(), KYIV);
+                items.add(new TodayItemDto(
+                        "CLIENT_REQUEST",
+                        // An open request is today's work however old; «Терміново» says the rest.
+                        "TODAY",
+                        sent,
+                        request.getTitle(),
+                        request.getClientId().toString(),
+                        clientNames.get(request.getClientId()),
+                        request.isUrgent() ? "URGENT" : request.getStatus().name(),
+                        null,
+                        null,
+                        List.of()));
+            });
+        }
+
         if (canViewAgencyFinance) {
             financeEntryRepository
                     .findByOwnerIdAndPaymentStatusAndDueDateBefore(tenantId, PaymentStatus.PENDING, tomorrow.plusDays(1))
@@ -227,6 +256,7 @@ public class DashboardService {
                 .sorted(Comparator
                         .comparing((TodayItemDto item) -> WHEN_ORDER.indexOf(item.when()))
                         .thenComparing(item -> KIND_ORDER.indexOf(item.kind()))
+                        .thenComparing(item -> "URGENT".equals(item.detail()) ? 0 : 1)
                         .thenComparing(TodayItemDto::date)
                         .thenComparing(item -> item.title() == null ? "" : item.title()))
                 .limit(TODAY_LIMIT)

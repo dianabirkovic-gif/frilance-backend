@@ -1,5 +1,8 @@
 package com.frilanceos.backend.portal;
 
+import com.frilanceos.backend.clientwork.ClientWorkDtos.ClientRequestDto;
+import com.frilanceos.backend.clientwork.ClientWorkDtos.NewClientRequest;
+import com.frilanceos.backend.clientwork.ClientWorkService;
 import com.frilanceos.backend.finance.FinanceEntry;
 import com.frilanceos.backend.finance.FinanceEntryRepository;
 import com.frilanceos.backend.finance.FinanceEntryType;
@@ -91,6 +94,7 @@ public class ClientPortalService {
     private final Clock clock;
 
     private final ApplicationEventPublisher events;
+    private final ClientWorkService clientWorkService;
 
     public ClientPortalService(ClientPortalLinkRepository linkRepository, ClientRepository clientRepository,
                                ClientVisibility clientVisibility, AccessService accessService,
@@ -101,8 +105,9 @@ public class ClientPortalService {
                                UserAccountRepository userAccountRepository,
                                PostMediaRepository postMediaRepository, PostMediaService postMediaService,
                                FinanceEntryRepository financeEntryRepository,
-                               ApplicationEventPublisher events) {
+                               ApplicationEventPublisher events, ClientWorkService clientWorkService) {
         this.events = events;
+        this.clientWorkService = clientWorkService;
         this.financeEntryRepository = financeEntryRepository;
         this.postMediaRepository = postMediaRepository;
         this.postMediaService = postMediaService;
@@ -185,7 +190,17 @@ public class ClientPortalService {
                 : null;
 
         return new PortalDto(client.getName(), agencyNameOf(tenantId), yearMonth.toString(),
-                contentEnabled, targetEnabled, posts, campaigns, financeEnabled, invoices, paymentDetails);
+                contentEnabled, targetEnabled, posts, campaigns, financeEnabled, invoices, paymentDetails,
+                clientWorkService.agreementFor(tenantId, client.getId()),
+                clientWorkService.forCabinet(tenantId, client.getId()));
+    }
+
+    /** «Новий запит» from the cabinet: lands with the team as a task, with a Telegram notice. */
+    @Transactional
+    public ClientRequestDto createRequest(String token, NewClientRequest request) {
+        ClientPortalLink link = findLinkOrThrow(token);
+        Client client = findClientOrThrow(link);
+        return clientWorkService.createFromCabinet(link.getOwnerId(), client, request);
     }
 
     /**
