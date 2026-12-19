@@ -290,6 +290,17 @@ public class UserAccount {
         this.passwordHash = passwordHash;
     }
 
+    /** Owner removed this member from the team: no sign-in, no Telegram notices. */
+    public void deactivate() {
+        this.status = UserStatus.DEACTIVATED;
+        disconnectTelegram();
+    }
+
+    /** Owner gave a removed member their access back; password and section grants are as they were. */
+    public void reactivate() {
+        this.status = UserStatus.ACTIVE;
+    }
+
     public void activate(String passwordHash) {
         this.passwordHash = passwordHash;
         this.status = UserStatus.ACTIVE;

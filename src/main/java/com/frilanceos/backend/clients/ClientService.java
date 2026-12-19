@@ -5,6 +5,7 @@ import com.frilanceos.backend.auth.AppSection;
 import com.frilanceos.backend.auth.RoleAccessPolicy;
 import com.frilanceos.backend.auth.UserAccount;
 import com.frilanceos.backend.auth.UserAccountRepository;
+import com.frilanceos.backend.auth.UserStatus;
 import com.frilanceos.backend.clients.dto.ClientResponse.ActivityEntryDto;
 import com.frilanceos.backend.clients.dto.ClientResponse.AssigneeDto;
 import com.frilanceos.backend.clients.dto.ClientResponse.ClientDetailDto;
@@ -126,6 +127,7 @@ public class ClientService {
         // accounts personally on a small team, so they are in the list too.
         Stream<UserAccount> owner = userAccountRepository.findById(tenantId).stream();
         return Stream.concat(owner, userAccountRepository.findByAgencyOwnerId(tenantId).stream())
+                .filter(account -> account.getStatus() != UserStatus.DEACTIVATED)
                 .filter(distinctById())
                 .sorted(Comparator.comparing(UserAccount::getFullName))
                 .map(this::toAssigneeDto)
@@ -321,6 +323,7 @@ public class ClientService {
         return assigneeIds.stream().distinct()
                 .map(id -> userAccountRepository.findById(id)
                         .filter(account -> account.tenantId().equals(tenantId))
+                        .filter(account -> account.getStatus() != UserStatus.DEACTIVATED)
                         .orElseThrow(() -> ApiException.badRequest("Assignee is not a member of this team")))
                 .toList();
     }

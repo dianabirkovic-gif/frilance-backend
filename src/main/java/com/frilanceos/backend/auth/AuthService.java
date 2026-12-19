@@ -122,6 +122,11 @@ public class AuthService {
         }
 
         loginThrottle.recordSuccess(request.email());
+        if (user.getStatus() == UserStatus.DEACTIVATED) {
+            // Only after the right password, so it says nothing about an account to a stranger.
+            throw ApiException.forbidden("Access to this agency was closed by its owner")
+                    .withCode("ACCOUNT_DEACTIVATED");
+        }
         return toAuthResponse(user);
     }
 

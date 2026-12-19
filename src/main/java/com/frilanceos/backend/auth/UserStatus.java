@@ -8,5 +8,11 @@ package com.frilanceos.backend.auth;
  */
 public enum UserStatus {
     ACTIVE,
-    INVITED
+    INVITED,
+    /**
+     * Removed from the team by the owner («Виключити працівника»): cannot sign in, and a token
+     * issued before stops working on its next request. Everything the person filled in stays.
+     * The owner can give access back ({@code TeamService#reactivate}).
+     */
+    DEACTIVATED
 }

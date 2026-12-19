@@ -1,5 +1,9 @@
 package com.frilanceos.backend.team;
 
+import com.frilanceos.backend.clients.ClientStatus;
+import com.frilanceos.backend.clients.dto.CreateClientRequest;
+import com.frilanceos.backend.team.dto.DeactivateMemberRequest;
+import com.frilanceos.backend.team.dto.DeactivateMemberResponse;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.frilanceos.backend.auth.AccessLevel;
@@ -21,6 +25,7 @@ import com.frilanceos.backend.team.dto.TeamMemberResponse;
 import com.frilanceos.backend.team.dto.UpdateMemberAccessRequest;
 import java.util.EnumMap;
 import java.util.Map;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -485,6 +490,89 @@ class TeamIntegrationTest {
                 HttpMethod.DELETE, new HttpEntity<>(bearer(owner.accessToken())), String.class);
         assertThat(revokePending.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
         assertThat(userAccountRepository.findById(pendingId)).isEmpty();
+    }
+
+    /** Invites a member and claims it, so they are ACTIVE with a known password. Returns their id. */
+    private UUID activeMember(AuthResponse owner, String email, String fullName, Role role) {
+        InviteTeamMemberResponse invite = restTemplate.exchange(url("/api/v1/team/invite"), HttpMethod.POST,
+                new HttpEntity<>(new InviteTeamMemberRequest(fullName, email, role, access(AccessLevel.FULL)),
+                        bearer(owner.accessToken())), InviteTeamMemberResponse.class).getBody();
+        restTemplate.postForObject(url("/api/v1/auth/claim-invite"),
+                new ClaimInviteRequest(email, invite.inviteToken(), "memberpass1"), AuthResponse.class);
+        return invite.member().id();
+    }
+
+    /**
+     * «Виключити працівника»: the person can't sign in and their old token dies at once, their
+     * clients go to whoever the owner names, and their work stays. The owner can give access back.
+     */
+    @Test
+    void ownerRemovesAMemberHandsTheirClientsOverAndCanGiveAccessBack() {
+        AuthResponse owner = registerAgencyOwner();
+        String leavingEmail = "leaving-" + UUID.randomUUID() + "@example.com";
+        UUID leavingId = activeMember(owner, leavingEmail, "Лера", Role.SMM);
+        UUID stayingId = activeMember(owner, "staying-" + UUID.randomUUID() + "@example.com", "Аліна", Role.SMM);
+        String leavingToken = restTemplate.postForObject(url("/api/v1/auth/login"),
+                new LoginRequest(leavingEmail, "memberpass1"), AuthResponse.class).accessToken();
+
+        CreateClientRequest client = new CreateClientRequest("Кав’ярня Зерно", null, null, null,
+                List.of(leavingId), null, ClientStatus.ACTIVE, "Олена", null, "+380000000000",
+                "client-" + UUID.randomUUID() + "@example.com", null);
+        ResponseEntity<String> created = restTemplate.exchange(url("/api/v1/clients"), HttpMethod.POST,
+                new HttpEntity<>(client, bearer(owner.accessToken())), String.class);
+        assertThat(created.getStatusCode().is2xxSuccessful()).isTrue();
+
+        // Nobody but the owner removes people.
+        ResponseEntity<String> byMember = restTemplate.exchange(url("/api/v1/team/" + stayingId + "/deactivate"),
+                HttpMethod.POST, new HttpEntity<>(new DeactivateMemberRequest(null), bearer(leavingToken)),
+                String.class);
+        assertThat(byMember.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+
+        ResponseEntity<DeactivateMemberResponse> removed = restTemplate.exchange(
+                url("/api/v1/team/" + leavingId + "/deactivate"), HttpMethod.POST,
+                new HttpEntity<>(new DeactivateMemberRequest(stayingId), bearer(owner.accessToken())),
+                DeactivateMemberResponse.class);
+        assertThat(removed.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(removed.getBody().member().status()).isEqualTo(UserStatus.DEACTIVATED);
+        assertThat(removed.getBody().clientCount()).isEqualTo(1);
+        assertThat(removed.getBody().replacementName()).isEqualTo("Аліна");
+
+        // The token issued before stops working on its very next request, and a new sign-in is refused.
+        ResponseEntity<String> oldToken = restTemplate.exchange(url("/api/v1/clients"), HttpMethod.GET,
+                new HttpEntity<>(bearer(leavingToken)), String.class);
+        assertThat(oldToken.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        ResponseEntity<String> login = restTemplate.postForEntity(url("/api/v1/auth/login"),
+                new LoginRequest(leavingEmail, "memberpass1"), String.class);
+        assertThat(login.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(login.getBody()).contains("ACCOUNT_DEACTIVATED");
+
+        // The client is now Аліна's, Лера is off it, and she is out of the picker but still on the roster.
+        String clients = restTemplate.exchange(url("/api/v1/clients"), HttpMethod.GET,
+                new HttpEntity<>(bearer(owner.accessToken())), String.class).getBody();
+        assertThat(clients).contains("Кав’ярня Зерно").contains("Аліна").doesNotContain("Лера");
+        String assignable = restTemplate.exchange(url("/api/v1/clients/assignable-members"), HttpMethod.GET,
+                new HttpEntity<>(bearer(owner.accessToken())), String.class).getBody();
+        assertThat(assignable).contains("Аліна").doesNotContain("Лера");
+        TeamMemberResponse[] roster = restTemplate.exchange(url("/api/v1/team"), HttpMethod.GET,
+                new HttpEntity<>(bearer(owner.accessToken())), TeamMemberResponse[].class).getBody();
+        assertThat(roster).anySatisfy(m -> {
+            assertThat(m.id()).isEqualTo(leavingId);
+            assertThat(m.status()).isEqualTo(UserStatus.DEACTIVATED);
+        });
+
+        // Removing twice is a 400, not a silent no-op.
+        ResponseEntity<String> again = restTemplate.exchange(url("/api/v1/team/" + leavingId + "/deactivate"),
+                HttpMethod.POST, new HttpEntity<>(new DeactivateMemberRequest(null), bearer(owner.accessToken())),
+                String.class);
+        assertThat(again.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+
+        // Access back: same password, signs in again.
+        ResponseEntity<TeamMemberResponse> back = restTemplate.exchange(
+                url("/api/v1/team/" + leavingId + "/reactivate"), HttpMethod.POST,
+                new HttpEntity<>(bearer(owner.accessToken())), TeamMemberResponse.class);
+        assertThat(back.getBody().status()).isEqualTo(UserStatus.ACTIVE);
+        assertThat(restTemplate.postForEntity(url("/api/v1/auth/login"),
+                new LoginRequest(leavingEmail, "memberpass1"), String.class).getStatusCode()).isEqualTo(HttpStatus.OK);
     }
 
     /**

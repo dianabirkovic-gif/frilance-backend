@@ -1,5 +1,7 @@
 package com.frilanceos.backend.common.security;
 
+import com.frilanceos.backend.auth.UserAccountRepository;
+import com.frilanceos.backend.auth.UserStatus;
 import com.frilanceos.backend.common.tenant.TenantContext;
 import io.jsonwebtoken.JwtException;
 import jakarta.servlet.FilterChain;
@@ -26,9 +28,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private static final String BEARER_PREFIX = "Bearer ";
 
     private final JwtService jwtService;
+    private final UserAccountRepository userAccountRepository;
 
-    public JwtAuthenticationFilter(JwtService jwtService) {
+    public JwtAuthenticationFilter(JwtService jwtService, UserAccountRepository userAccountRepository) {
         this.jwtService = jwtService;
+        this.userAccountRepository = userAccountRepository;
     }
 
     @Override
@@ -40,6 +44,12 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             if (header != null && header.startsWith(BEARER_PREFIX)) {
                 String token = header.substring(BEARER_PREFIX.length());
                 JwtService.ParsedToken parsed = jwtService.parse(token);
+                // Tokens live 24h; a member the owner removed must lose access now, not tomorrow.
+                if (userAccountRepository.existsByIdAndStatus(parsed.userId(), UserStatus.DEACTIVATED)) {
+                    SecurityContextHolder.clearContext();
+                    response.sendError(HttpServletResponse.SC_UNAUTHORIZED, "Access closed");
+                    return;
+                }
 
                 SecurityUser principal = new SecurityUser(parsed.userId(), parsed.tenantId(), parsed.role());
                 var authentication = new UsernamePasswordAuthenticationToken(

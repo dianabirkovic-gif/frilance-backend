@@ -9,9 +9,13 @@ import com.frilanceos.backend.auth.UserAccount;
 import com.frilanceos.backend.auth.UserAccountRepository;
 import com.frilanceos.backend.auth.UserStatus;
 import com.frilanceos.backend.auth.WorkMode;
+import com.frilanceos.backend.clients.ClientAssignee;
+import com.frilanceos.backend.clients.ClientAssigneeRepository;
 import com.frilanceos.backend.common.exception.ApiException;
 import com.frilanceos.backend.common.security.SecurityUser;
 import com.frilanceos.backend.common.tenant.TenantContext;
+import com.frilanceos.backend.team.dto.DeactivateMemberRequest;
+import com.frilanceos.backend.team.dto.DeactivateMemberResponse;
 import com.frilanceos.backend.team.dto.InviteTeamMemberRequest;
 import com.frilanceos.backend.team.dto.InviteTeamMemberResponse;
 import com.frilanceos.backend.team.dto.TeamMemberResponse;
@@ -45,12 +49,14 @@ public class TeamService {
     private final UserAccountRepository userAccountRepository;
     private final TeamMemberRepository teamMemberRepository;
     private final PasswordEncoder passwordEncoder;
+    private final ClientAssigneeRepository clientAssigneeRepository;
 
     public TeamService(UserAccountRepository userAccountRepository, TeamMemberRepository teamMemberRepository,
-                        PasswordEncoder passwordEncoder) {
+                        PasswordEncoder passwordEncoder, ClientAssigneeRepository clientAssigneeRepository) {
         this.userAccountRepository = userAccountRepository;
         this.teamMemberRepository = teamMemberRepository;
         this.passwordEncoder = passwordEncoder;
+        this.clientAssigneeRepository = clientAssigneeRepository;
     }
 
     /**
@@ -139,6 +145,72 @@ public class TeamService {
         teamMemberRepository.findByUserIdAndOwnerId(userId, tenantId)
                 .ifPresent(teamMemberRepository::delete);
         userAccountRepository.deleteById(userId);
+    }
+
+    /**
+     * Owner-only «Виключити працівника»: people leave agencies, and their work must not leave
+     * with them. The account stays (posts, finances and client history keep pointing at it) but
+     * can no longer sign in, and a token it already holds stops working on its next request
+     * ({@code JwtAuthenticationFilter}). Their clients go to {@code replacementUserId} when the
+     * owner names one; either way the removed person is no longer staffed on any client. They
+     * drop out of the workload card and of every member picker; the roster keeps them, marked,
+     * so the owner can give access back with {@link #reactivate}.
+     */
+    @Transactional
+    public DeactivateMemberResponse deactivate(SecurityUser currentUser, UUID userId, DeactivateMemberRequest request) {
+        requireOwner(currentUser, "Only the agency owner can remove team members");
+        UUID tenantId = TenantContext.currentTenantId();
+        UserAccount user = tenantMember(userId, tenantId);
+        if (user.getStatus() != UserStatus.ACTIVE) {
+            throw ApiException.badRequest(user.getStatus() == UserStatus.INVITED
+                    ? "A pending invite is cancelled, not removed"
+                    : "This member is already removed");
+        }
+
+        UUID replacementId = request != null ? request.replacementUserId() : null;
+        UserAccount replacement = null;
+        if (replacementId != null) {
+            if (replacementId.equals(userId)) {
+                throw ApiException.badRequest("Choose someone else to take over the clients");
+            }
+            replacement = replacementId.equals(tenantId)
+                    ? userAccountRepository.findById(tenantId).orElseThrow()
+                    : tenantMember(replacementId, tenantId);
+            if (replacement.getStatus() != UserStatus.ACTIVE) {
+                throw ApiException.badRequest("The person taking over the clients must be an active member");
+            }
+        }
+
+        List<ClientAssignee> staffed = clientAssigneeRepository.findByOwnerIdAndUserId(tenantId, userId);
+        for (ClientAssignee assignment : staffed) {
+            if (replacement != null && !clientAssigneeRepository.existsByOwnerIdAndClientIdAndUserId(
+                    tenantId, assignment.getClientId(), replacement.getId())) {
+                clientAssigneeRepository.save(new ClientAssignee(tenantId, assignment.getClientId(), replacement.getId()));
+            }
+        }
+        clientAssigneeRepository.deleteAll(staffed);
+
+        user.deactivate();
+        teamMemberRepository.findByUserIdAndOwnerId(userId, tenantId).ifPresent(teamMemberRepository::delete);
+
+        return new DeactivateMemberResponse(toResponse(user, null), staffed.size(),
+                replacement != null ? replacement.getFullName() : null);
+    }
+
+    /** Owner-only: gives a removed member their access back, with the password and grants they had. */
+    @Transactional
+    public TeamMemberResponse reactivate(SecurityUser currentUser, UUID userId) {
+        requireOwner(currentUser, "Only the agency owner can give access back");
+        UUID tenantId = TenantContext.currentTenantId();
+        UserAccount user = tenantMember(userId, tenantId);
+        if (user.getStatus() != UserStatus.DEACTIVATED) {
+            throw ApiException.badRequest("This member was not removed");
+        }
+        user.reactivate();
+        TeamMember member = teamMemberRepository.findByUserIdAndOwnerId(userId, tenantId)
+                .orElseGet(() -> teamMemberRepository.save(
+                        new TeamMember(tenantId, user.getFullName(), user.getRole(), 0, 0, user.getId())));
+        return toResponse(user, member);
     }
 
     /**

@@ -1,6 +1,8 @@
 package com.frilanceos.backend.team;
 
 import com.frilanceos.backend.common.security.SecurityUser;
+import com.frilanceos.backend.team.dto.DeactivateMemberRequest;
+import com.frilanceos.backend.team.dto.DeactivateMemberResponse;
 import com.frilanceos.backend.team.dto.InviteTeamMemberRequest;
 import com.frilanceos.backend.team.dto.InviteTeamMemberResponse;
 import com.frilanceos.backend.team.dto.TeamMemberResponse;
@@ -46,6 +48,19 @@ public class TeamController {
                                                              @PathVariable UUID id,
                                                              @Valid @RequestBody UpdateMemberAccessRequest request) {
         return ResponseEntity.ok(teamService.updateAccess(currentUser, id, request));
+    }
+
+    @PostMapping("/{id}/deactivate")
+    public ResponseEntity<DeactivateMemberResponse> deactivate(@AuthenticationPrincipal SecurityUser currentUser,
+                                                               @PathVariable UUID id,
+                                                               @RequestBody(required = false) DeactivateMemberRequest request) {
+        return ResponseEntity.ok(teamService.deactivate(currentUser, id, request));
+    }
+
+    @PostMapping("/{id}/reactivate")
+    public ResponseEntity<TeamMemberResponse> reactivate(@AuthenticationPrincipal SecurityUser currentUser,
+                                                         @PathVariable UUID id) {
+        return ResponseEntity.ok(teamService.reactivate(currentUser, id));
     }
 
     @DeleteMapping("/{id}")
