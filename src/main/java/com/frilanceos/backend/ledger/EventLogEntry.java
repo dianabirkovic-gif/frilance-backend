@@ -45,7 +45,26 @@ public class EventLogEntry extends TenantScopedEntity {
     @Column(precision = 14, scale = 2)
     private BigDecimal amount;
 
+    /** For an EVENT added by hand: what kind of event. Null for everything the app writes itself. */
+    @Enumerated(EnumType.STRING)
+    @Column(length = 16)
+    private EventKind kind;
+
+    /** For an EVENT added by hand: the account that added it, who may delete it along with the owner. */
+    @Column(name = "created_by")
+    private UUID createdBy;
+
     protected EventLogEntry() {
+    }
+
+    /** An event someone on the team adds by hand. */
+    public static EventLogEntry manual(UUID ownerId, UUID clientId, Instant startsAt, String actorInitials,
+                                       String actorName, String title, EventKind kind, UUID createdBy) {
+        EventLogEntry entry = new EventLogEntry(ownerId, clientId, startsAt, actorInitials, actorName, title,
+                EventTag.EVENT, null);
+        entry.kind = kind;
+        entry.createdBy = createdBy;
+        return entry;
     }
 
     public EventLogEntry(UUID ownerId, UUID clientId, Instant occurredAt, String actorInitials, String actorName,
@@ -86,5 +105,13 @@ public class EventLogEntry extends TenantScopedEntity {
 
     public BigDecimal getAmount() {
         return amount;
+    }
+
+    public EventKind getKind() {
+        return kind;
+    }
+
+    public UUID getCreatedBy() {
+        return createdBy;
     }
 }

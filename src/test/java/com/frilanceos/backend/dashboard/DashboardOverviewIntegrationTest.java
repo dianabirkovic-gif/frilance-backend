@@ -251,4 +251,46 @@ class DashboardOverviewIntegrationTest {
         assertThat(overviewFor(smm).teamWorkload()).isEmpty();
         assertThat(overviewFor(targetolog).teamWorkload()).isEmpty();
     }
+
+    /** «+» → «Подія»: a team member adds a shoot; everyone sees it in the ledger and in «На сьогодні». */
+    @Test
+    void aMemberAddsAnEventThatTheTeamSeesAndOnlyTheAuthorOrOwnerCanDelete() {
+        AuthResponse owner = registerOwner();
+        AuthResponse smm = inviteMember(owner, Role.SMM, fullEverywhere());
+        AuthResponse pm = inviteMember(owner, Role.PROJECT_MANAGER, fullEverywhere());
+        LocalDate tomorrow = LocalDate.now(java.time.ZoneId.of("Europe/Kyiv")).plusDays(1);
+
+        ResponseEntity<Map> created = restTemplate.exchange(url("/api/v1/events"), HttpMethod.POST,
+                new HttpEntity<>(Map.of("title", "Фотосесія для кав'ярні", "kind", "SHOOT",
+                        "date", tomorrow.toString(), "time", "14:30"), bearer(smm.accessToken())), Map.class);
+        assertThat(created.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        String id = (String) created.getBody().get("id");
+
+        DashboardOverviewResponse forOwner = overviewFor(owner);
+        assertThat(forOwner.eventLedger()).anySatisfy(entry -> {
+            assertThat(entry.description()).isEqualTo("Фотосесія для кав'ярні");
+            assertThat(entry.tag()).isEqualTo("EVENT");
+            assertThat(entry.kind()).isEqualTo("SHOOT");
+            assertThat(entry.time()).isEqualTo("14:30");
+            assertThat(entry.date()).isEqualTo(tomorrow);
+            assertThat(entry.canDelete()).isTrue();
+        });
+        assertThat(forOwner.today()).anySatisfy(item -> {
+            assertThat(item.kind()).isEqualTo("EVENT");
+            assertThat(item.when()).isEqualTo("TOMORROW");
+            assertThat(item.time()).isEqualTo("14:30");
+        });
+        assertThat(overviewFor(pm).eventLedger()).anySatisfy(entry -> {
+            assertThat(entry.tag()).isEqualTo("EVENT");
+            assertThat(entry.canDelete()).isFalse();
+        });
+
+        ResponseEntity<String> byPm = restTemplate.exchange(url("/api/v1/events/" + id), HttpMethod.DELETE,
+                new HttpEntity<>(bearer(pm.accessToken())), String.class);
+        assertThat(byPm.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        ResponseEntity<String> byAuthor = restTemplate.exchange(url("/api/v1/events/" + id), HttpMethod.DELETE,
+                new HttpEntity<>(bearer(smm.accessToken())), String.class);
+        assertThat(byAuthor.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+        assertThat(overviewFor(owner).eventLedger()).noneMatch(entry -> "EVENT".equals(entry.tag()));
+    }
 }

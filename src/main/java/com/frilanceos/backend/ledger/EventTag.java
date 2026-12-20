@@ -4,5 +4,7 @@ package com.frilanceos.backend.ledger;
 public enum EventTag {
     MONEY,
     CONTENT,
-    CLIENT
+    CLIENT,
+    /** Added by hand from «+» → «Подія»: a Zoom call, a shoot, a meeting. */
+    EVENT
 }

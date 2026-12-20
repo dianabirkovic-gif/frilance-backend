@@ -50,8 +50,15 @@ public record DashboardOverviewResponse(
             String detail,
             BigDecimal amount,
             String currency,
-            List<String> platforms
+            List<String> platforms,
+            /** Events added by hand: when it starts, `HH:mm` in Kyiv time. Null for everything else. */
+            String time
     ) {
+        public TodayItemDto(String kind, String when, LocalDate date, String title, String clientId,
+                            String clientName, String detail, BigDecimal amount, String currency,
+                            List<String> platforms) {
+            this(kind, when, date, title, clientId, clientName, detail, amount, currency, platforms, null);
+        }
     }
 
     public record Revenue(
@@ -122,7 +129,14 @@ public record DashboardOverviewResponse(
             String description,
             String tag,
             BigDecimal amount,
-            String direction
+            String direction,
+            /** The day it happened (or, for an event added by hand, will happen), in Kyiv. */
+            LocalDate date,
+            /** For an event added by hand: ZOOM, SHOOT, MEETING or OTHER. Null otherwise. */
+            String kind,
+            /** For an event added by hand, so it can be deleted. Null otherwise. */
+            String id,
+            boolean canDelete
     ) {
     }
 }

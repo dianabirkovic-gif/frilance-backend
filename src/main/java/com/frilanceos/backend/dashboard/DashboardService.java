@@ -1,5 +1,6 @@
 package com.frilanceos.backend.dashboard;
 
+import com.frilanceos.backend.ledger.ManualEventService;
 import java.util.Objects;
 import com.frilanceos.backend.team.TeamMember;
 import com.frilanceos.backend.auth.UserStatus;
@@ -155,7 +156,7 @@ public class DashboardService {
                         ? buildFinanceSummary(tenantId, today)
                         : buildPersonalPaySummary(currentUser, tenantId, today),
                 canViewTeam ? buildTeamWorkload(tenantId) : List.of(),
-                buildEventLedger(tenantId, canViewAgencyFinance),
+                buildEventLedger(currentUser, tenantId, canViewAgencyFinance),
                 buildToday(currentUser, access, tenantId, today, canViewAgencyFinance));
     }
 
@@ -163,7 +164,7 @@ public class DashboardService {
     private static final int OVERDUE_LOOKBACK_DAYS = 30;
     private static final List<String> WHEN_ORDER = List.of("OVERDUE", "TODAY", "TOMORROW");
     private static final List<String> KIND_ORDER =
-            List.of("CLIENT_REQUEST", "PAYMENT", "APPROVAL", "PUBLICATION", "TARGET_TASK");
+            List.of("CLIENT_REQUEST", "EVENT", "PAYMENT", "APPROVAL", "PUBLICATION", "TARGET_TASK");
 
     /**
      * The «На сьогодні» block: overdue first, then today, then tomorrow.
@@ -219,8 +220,37 @@ public class DashboardService {
                             List.of())));
         }
 
-        // «Новий запит» from a client's cabinet: on the list until someone marks it done. Urgent ones
-        // read as overdue so they sit at the very top; the date is when the client sent it.
+        // Events added by hand (Zoom, a shoot, a meeting): on the day and the day before. One tied to
+        // a client is for the people who see that client.
+        Instant dayStart = today.atStartOfDay(KYIV).toInstant();
+        Instant dayAfterTomorrow = tomorrow.plusDays(1).atStartOfDay(KYIV).toInstant();
+        List<EventLogEntry> manualEvents = eventLogEntryRepository
+                .findByOwnerIdAndTagAndOccurredAtBetweenOrderByOccurredAtAsc(tenantId, EventTag.EVENT, dayStart,
+                        dayAfterTomorrow.minusNanos(1));
+        if (!manualEvents.isEmpty()) {
+            Map<UUID, String> eventClients = clientVisibility.visibleClients(currentUser).stream()
+                    .collect(Collectors.toMap(Client::getId, Client::getName));
+            manualEvents.stream()
+                    .filter(event -> event.getClientId() == null || eventClients.containsKey(event.getClientId()))
+                    .forEach(event -> {
+                        var at = event.getOccurredAt().atZone(KYIV);
+                        items.add(new TodayItemDto(
+                                "EVENT",
+                                whenOf(at.toLocalDate(), today),
+                                at.toLocalDate(),
+                                event.getDescription(),
+                                event.getClientId() != null ? event.getClientId().toString() : null,
+                                event.getClientId() != null ? eventClients.get(event.getClientId()) : null,
+                                event.getKind() != null ? event.getKind().name() : null,
+                                null,
+                                null,
+                                List.of(),
+                                at.toLocalTime().format(DateTimeFormatter.ofPattern("HH:mm"))));
+                    });
+        }
+
+        // «Новий запит» from a client's cabinet: on the list until someone marks it done, urgent ones
+        // first; the date is when the client sent it.
         if (access.canView(AppSection.CLIENTS)) {
             List<Client> clients = clientVisibility.visibleClients(currentUser);
             Map<UUID, String> clientNames = clients.stream().collect(Collectors.toMap(Client::getId, Client::getName));
@@ -264,6 +294,7 @@ public class DashboardService {
                         .comparing((TodayItemDto item) -> WHEN_ORDER.indexOf(item.when()))
                         .thenComparing(item -> KIND_ORDER.indexOf(item.kind()))
                         .thenComparing(item -> "URGENT".equals(item.detail()) ? 0 : 1)
+                        .thenComparing(item -> item.time() == null ? "" : item.time())
                         .thenComparing(TodayItemDto::date)
                         .thenComparing(item -> item.title() == null ? "" : item.title()))
                 .limit(TODAY_LIMIT)
@@ -497,25 +528,39 @@ public class DashboardService {
      * an entry that was never monetary looks like. The description stays,
      * because "who did what" is what the feed is for.
      */
-    private List<LedgerEntryDto> buildEventLedger(UUID tenantId, boolean canViewAgencyFinance) {
-        return eventLogEntryRepository
-                .findByOwnerIdOrderByOccurredAtDesc(tenantId, PageRequest.of(0, 10))
-                .stream()
+    private List<LedgerEntryDto> buildEventLedger(SecurityUser currentUser, UUID tenantId,
+                                                  boolean canViewAgencyFinance) {
+        List<EventLogEntry> entries = eventLogEntryRepository
+                .findByOwnerIdOrderByOccurredAtDesc(tenantId, PageRequest.of(0, 20));
+        // An event added by hand for a client is for the people who see that client.
+        Set<UUID> visibleClientIds = entries.stream().anyMatch(entry -> entry.getTag() == EventTag.EVENT
+                && entry.getClientId() != null)
+                ? clientVisibility.visibleClients(currentUser).stream().map(Client::getId).collect(Collectors.toSet())
+                : Set.of();
+        return entries.stream()
                 // A MONEY entry's description is itself the finding ("Оплатила рахунок
                 // MUSE'23"), so withholding only its amount would still tell a member
                 // which invoices were paid. They get the feed without those lines.
                 .filter(entry -> canViewAgencyFinance || entry.getTag() != EventTag.MONEY)
+                .filter(entry -> entry.getTag() != EventTag.EVENT || entry.getClientId() == null
+                        || visibleClientIds.contains(entry.getClientId()))
+                .limit(10)
                 .map(entry -> {
                     BigDecimal amount = canViewAgencyFinance ? entry.getAmount() : null;
+                    var at = entry.getOccurredAt().atZone(KYIV);
+                    boolean manual = entry.getTag() == EventTag.EVENT;
                     return new LedgerEntryDto(
-                            entry.getOccurredAt().atZone(ZoneOffset.UTC).toLocalTime()
-                                    .format(DateTimeFormatter.ofPattern("HH:mm")),
+                            at.toLocalTime().format(DateTimeFormatter.ofPattern("HH:mm")),
                             entry.getActorInitials(),
                             entry.getActorName(),
                             entry.getDescription(),
                             entry.getTag().name(),
                             amount,
-                            amount == null ? "NONE" : amount.signum() >= 0 ? "IN" : "OUT");
+                            amount == null ? "NONE" : amount.signum() >= 0 ? "IN" : "OUT",
+                            at.toLocalDate(),
+                            manual && entry.getKind() != null ? entry.getKind().name() : null,
+                            manual ? entry.getId().toString() : null,
+                            ManualEventService.canDelete(currentUser, entry));
                 })
                 .toList();
     }

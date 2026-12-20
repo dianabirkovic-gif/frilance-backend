@@ -1,5 +1,6 @@
 package com.frilanceos.backend.ledger;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.data.domain.Pageable;
@@ -11,4 +12,8 @@ public interface EventLogEntryRepository extends JpaRepository<EventLogEntry, UU
 
     /** The client card's "Останні події" tab — one client's slice of the shared ledger. */
     List<EventLogEntry> findByOwnerIdAndClientIdOrderByOccurredAtDesc(UUID ownerId, UUID clientId, Pageable pageable);
+
+    /** Events added by hand that start in a window, for «На сьогодні». */
+    List<EventLogEntry> findByOwnerIdAndTagAndOccurredAtBetweenOrderByOccurredAtAsc(UUID ownerId, EventTag tag,
+                                                                                  Instant from, Instant to);
 }
