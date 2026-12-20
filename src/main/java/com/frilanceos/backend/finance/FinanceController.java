@@ -78,6 +78,16 @@ public class FinanceController {
         return ResponseEntity.ok(financeService.updatePaymentStatus(currentUser, id, request));
     }
 
+    /** «Повторити на наступний місяць»: body {@code {"clientId": "...", "month": "YYYY-MM"}}, clientId may be null. */
+    @PostMapping("/repeat")
+    public ResponseEntity<FinanceService.RepeatMonthResult> repeatMonth(
+            @AuthenticationPrincipal SecurityUser currentUser, @RequestBody RepeatMonthRequest request) {
+        return ResponseEntity.ok(financeService.repeatMonth(currentUser, request.clientId(), request.month()));
+    }
+
+    public record RepeatMonthRequest(UUID clientId, String month) {
+    }
+
     @DeleteMapping("/entries/{id}")
     public ResponseEntity<Void> deleteEntry(@AuthenticationPrincipal SecurityUser currentUser,
                                              @PathVariable UUID id) {

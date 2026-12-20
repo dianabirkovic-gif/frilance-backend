@@ -373,4 +373,44 @@ class FinanceIntegrationTest {
 
         assertThat(getMySalary(jwtService.issueAccessToken(memberOfB)).getBody().payments()).isEmpty();
     }
+
+    /** «Повторити на наступний місяць»: a project's lines move into next month as not paid, once. */
+    @Test
+    void aProjectsMonthRepeatsIntoTheNextAsUnpaidAndOnlyOnce() {
+        AuthResponse owner = registerAgencyOwner();
+        UUID tenant = tenantOf(owner);
+        Client client = saveClient(tenant, "Преміум Буковель");
+        YearMonth month = YearMonth.of(2026, 12);
+        for (Object[] line : new Object[][] {
+                {FinanceEntryType.INCOME, "21000", "SMM за грудень"},
+                {FinanceEntryType.EXPENSE, "3000", "Фотограф"},
+                {FinanceEntryType.TAX, "1050", "Податки 5%"}}) {
+            financeEntryRepository.save(new FinanceEntry(tenant, (FinanceEntryType) line[0], new BigDecimal((String) line[1]),
+                    "UAH", month.atDay(31), (String) line[2], null, client.getId(), client.getName(), null,
+                    PaymentStatus.PAID, PaymentMethod.INVOICE, null, null));
+        }
+        // Another client's line stays where it is.
+        financeEntryRepository.save(new FinanceEntry(tenant, FinanceEntryType.INCOME, new BigDecimal("9000"), "UAH",
+                month.atDay(5), "Інший клієнт", null, saveClient(tenant, "Віче").getId(), "Віче", null,
+                PaymentStatus.PAID, PaymentMethod.INVOICE, null, null));
+
+        Map<String, Object> body = new java.util.HashMap<>();
+        body.put("clientId", client.getId().toString());
+        body.put("month", "2026-12");
+        ResponseEntity<Map> first = restTemplate.exchange(url("/api/v1/finance/repeat"), HttpMethod.POST,
+                new HttpEntity<>(body, bearer(owner.accessToken())), Map.class);
+        assertThat(first.getBody().get("month")).isEqualTo("2027-01");
+        assertThat(first.getBody().get("created")).isEqualTo(3);
+
+        ResponseEntity<Map> again = restTemplate.exchange(url("/api/v1/finance/repeat"), HttpMethod.POST,
+                new HttpEntity<>(body, bearer(owner.accessToken())), Map.class);
+        assertThat(again.getBody().get("created")).isEqualTo(0);
+
+        FinanceDto january = getFinance(owner.accessToken(), "?month=2027-01").getBody();
+        assertThat(january.entries()).hasSize(3).allSatisfy(entry -> {
+            assertThat(entry.paymentStatus()).isEqualTo("PENDING");
+            assertThat(entry.clientId()).isEqualTo(client.getId().toString());
+            assertThat(entry.entryDate()).isEqualTo(LocalDate.of(2027, 1, 31));
+        });
+    }
 }

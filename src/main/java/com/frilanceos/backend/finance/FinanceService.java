@@ -262,6 +262,58 @@ public class FinanceService {
         return toDto(entry, YearMonth.from(entry.getEntryDate()), LocalDate.now());
     }
 
+    /**
+     * «Повторити на наступний місяць» on a project card: the client's operations of {@code month}
+     * (all of them, or those with no client when {@code clientId} is null) copied into the next
+     * month as not yet paid, each on the same day of the month. Running it twice adds nothing:
+     * a line already there (same type, title, amount and recipient) is skipped.
+     */
+    @Transactional
+    public RepeatMonthResult repeatMonth(SecurityUser currentUser, UUID clientId, String month) {
+        accessService.requireEdit(currentUser, AppSection.FINANCE);
+        UUID tenantId = TenantContext.currentTenantId();
+        Client client = resolveClient(currentUser, clientId);
+        YearMonth from = parseMonth(month);
+        YearMonth to = from.plusMonths(1);
+
+        List<FinanceEntry> source = entriesOfProject(tenantId, client, from);
+        List<FinanceEntry> existing = entriesOfProject(tenantId, client, to);
+        int created = 0;
+        for (FinanceEntry entry : source) {
+            boolean already = existing.stream().anyMatch(other -> other.getType() == entry.getType()
+                    && other.getTitle().equals(entry.getTitle())
+                    && other.getAmount().compareTo(entry.getAmount()) == 0
+                    && java.util.Objects.equals(other.getRecipientUserId(), entry.getRecipientUserId()));
+            if (already) {
+                continue;
+            }
+            LocalDate date = to.atDay(Math.min(entry.getEntryDate().getDayOfMonth(), to.lengthOfMonth()));
+            LocalDate due = entry.getDueDate() != null ? entry.getDueDate().plusMonths(1) : null;
+            if (due != null && due.isBefore(date)) {
+                due = date;
+            }
+            financeEntryRepository.save(new FinanceEntry(tenantId, entry.getType(), entry.getAmount(),
+                    entry.getCurrency(), date, entry.getTitle(), entry.getDescription(), entry.getClientId(),
+                    entry.getClientName(), entry.getCounterparty(), PaymentStatus.PENDING,
+                    entry.getPaymentMethod(), due, null, entry.getRecipientUserId()));
+            created++;
+        }
+        return new RepeatMonthResult(to.toString(), created);
+    }
+
+    public record RepeatMonthResult(String month, int created) {
+    }
+
+    private List<FinanceEntry> entriesOfProject(UUID tenantId, Client client, YearMonth month) {
+        return client != null
+                ? financeEntryRepository.findByOwnerIdAndClientIdAndEntryDateBetween(
+                        tenantId, client.getId(), month.atDay(1), month.atEndOfMonth())
+                : financeEntryRepository.findByOwnerIdAndEntryDateBetween(
+                        tenantId, month.atDay(1), month.atEndOfMonth()).stream()
+                        .filter(entry -> entry.getClientId() == null)
+                        .toList();
+    }
+
     @Transactional
     public void deleteEntry(SecurityUser currentUser, UUID entryId) {
         accessService.requireEdit(currentUser, AppSection.FINANCE);
