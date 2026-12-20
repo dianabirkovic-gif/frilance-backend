@@ -1,5 +1,9 @@
 package com.frilanceos.backend.dashboard;
 
+import java.util.Objects;
+import com.frilanceos.backend.team.TeamMember;
+import com.frilanceos.backend.auth.UserStatus;
+import com.frilanceos.backend.auth.UserAccountRepository;
 import com.frilanceos.backend.auth.AccessService;
 import com.frilanceos.backend.auth.AppSection;
 import com.frilanceos.backend.auth.MemberAccess;
@@ -87,6 +91,7 @@ public class DashboardService {
     private final ClientWorkService clientWorkService;
     private static final ZoneId KYIV = ZoneId.of("Europe/Kyiv");
     private final TargetTaskRepository targetTaskRepository;
+    private final UserAccountRepository userAccountRepository;
 
     public DashboardService(ClientRepository clientRepository,
                              PostRepository postRepository,
@@ -97,8 +102,10 @@ public class DashboardService {
                              AccessService accessService,
                              ClientVisibility clientVisibility,
                              TargetTaskRepository targetTaskRepository,
-                             ClientWorkService clientWorkService) {
+                             ClientWorkService clientWorkService,
+                             UserAccountRepository userAccountRepository) {
         this.clientWorkService = clientWorkService;
+        this.userAccountRepository = userAccountRepository;
         this.clientRepository = clientRepository;
         this.postRepository = postRepository;
         this.financeEntryRepository = financeEntryRepository;
@@ -466,11 +473,21 @@ public class DashboardService {
     }
 
     private List<TeamMemberDto> buildTeamWorkload(UUID tenantId) {
-        return teamMemberRepository.findByOwnerIdOrderByLoadPercentDesc(tenantId).stream()
-                .limit(4)
+        List<TeamMember> rows = teamMemberRepository.findByOwnerIdOrderByLoadPercentDesc(tenantId);
+        List<TeamMemberDto> members = new ArrayList<>(rows.stream()
                 .map(member -> new TeamMemberDto(
                         member.getName(), member.getRole().name(), member.getLoadPercent(), member.getClientCount()))
-                .toList();
+                .toList());
+        // Anyone on the team whose workload row is missing (moved in from an
+        // older agency, say) still belongs on the card, with nothing on them yet.
+        Set<UUID> withRow = rows.stream().map(TeamMember::getUserId).filter(Objects::nonNull).collect(Collectors.toSet());
+        Set<String> rowNames = rows.stream().map(TeamMember::getName).collect(Collectors.toSet());
+        userAccountRepository.findByAgencyOwnerId(tenantId).stream()
+                .filter(account -> account.getStatus() != UserStatus.DEACTIVATED)
+                .filter(account -> !withRow.contains(account.getId()) && !rowNames.contains(account.getFullName()))
+                .forEach(account -> members.add(new TeamMemberDto(
+                        account.getFullName(), account.getRole().name(), 0, 0)));
+        return members.stream().limit(4).toList();
     }
 
     /**

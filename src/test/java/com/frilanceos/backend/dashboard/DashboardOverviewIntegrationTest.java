@@ -238,16 +238,16 @@ class DashboardOverviewIntegrationTest {
         assertThat(overview.financeSummary().rows()).hasSize(3);
     }
 
-    /** Team load is for the people who balance it: the owner and the project manager. */
+    /** Team load is the owner's; the team sees their own tasks, not each other's load. */
     @Test
-    void onlyTheOwnerAndTheProjectManagerSeeTeamWorkload() {
+    void onlyTheOwnerSeesTeamWorkload() {
         AuthResponse owner = registerOwner();
         AuthResponse pm = inviteMember(owner, Role.PROJECT_MANAGER, fullEverywhere());
         AuthResponse smm = inviteMember(owner, Role.SMM, fullEverywhere());
         AuthResponse targetolog = inviteMember(owner, Role.TARGETOLOGIST, fullEverywhere());
 
         assertThat(overviewFor(owner).teamWorkload()).isNotEmpty();
-        assertThat(overviewFor(pm).teamWorkload()).isNotEmpty();
+        assertThat(overviewFor(pm).teamWorkload()).isEmpty();
         assertThat(overviewFor(smm).teamWorkload()).isEmpty();
         assertThat(overviewFor(targetolog).teamWorkload()).isEmpty();
     }

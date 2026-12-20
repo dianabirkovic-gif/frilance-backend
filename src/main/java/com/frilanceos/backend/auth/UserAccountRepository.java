@@ -38,6 +38,4 @@ public interface UserAccountRepository extends JpaRepository<UserAccount, UUID> 
      */
     Optional<UserAccount> findByIdAndAgencyOwnerId(UUID id, UUID agencyOwnerId);
 
-    /** One indexed lookup per request in {@code JwtAuthenticationFilter}: has the owner removed this account? */
-    boolean existsByIdAndStatus(UUID id, UserStatus status);
 }

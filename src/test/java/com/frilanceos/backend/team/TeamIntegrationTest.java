@@ -454,7 +454,8 @@ class TeamIntegrationTest {
 
         ResponseEntity<String> afterDeletion = restTemplate.exchange(url("/api/v1/team"), HttpMethod.GET,
                 new HttpEntity<>(bearer(ownerA.accessToken())), String.class);
-        assertThat(afterDeletion.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        // The token is turned away before it reaches the team module at all.
+        assertThat(afterDeletion.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
     }
 
     /** Requirement #9 scopes revoke to pending invites; the UI only offers it there. */

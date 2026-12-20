@@ -44,20 +44,24 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             if (header != null && header.startsWith(BEARER_PREFIX)) {
                 String token = header.substring(BEARER_PREFIX.length());
                 JwtService.ParsedToken parsed = jwtService.parse(token);
-                // Tokens live 24h; a member the owner removed must lose access now, not tomorrow.
-                if (userAccountRepository.existsByIdAndStatus(parsed.userId(), UserStatus.DEACTIVATED)) {
+                // Tokens live 24h, but who someone is changes sooner: a member the
+                // owner removed must lose access now, and someone made an agency
+                // owner must see their team without signing in again. So the role
+                // and the agency come from the account as it is now, not the token.
+                var account = userAccountRepository.findById(parsed.userId()).orElse(null);
+                if (account == null || account.getStatus() == UserStatus.DEACTIVATED) {
                     SecurityContextHolder.clearContext();
                     response.sendError(HttpServletResponse.SC_UNAUTHORIZED, "Access closed");
                     return;
                 }
 
-                SecurityUser principal = new SecurityUser(parsed.userId(), parsed.tenantId(), parsed.role());
+                SecurityUser principal = new SecurityUser(account.getId(), account.tenantId(), account.getRole());
                 var authentication = new UsernamePasswordAuthenticationToken(
                         principal, null, principal.getAuthorities());
                 authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
                 SecurityContextHolder.getContext().setAuthentication(authentication);
 
-                TenantContext.set(parsed.tenantId(), parsed.userId());
+                TenantContext.set(account.tenantId(), account.getId());
             }
             filterChain.doFilter(request, response);
         } catch (JwtException | IllegalArgumentException invalidToken) {
