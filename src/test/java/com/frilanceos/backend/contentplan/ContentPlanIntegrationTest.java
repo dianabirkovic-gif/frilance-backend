@@ -129,7 +129,7 @@ class ContentPlanIntegrationTest {
 
     private Client saveClient(UUID ownerId, String name, UUID assigneeId, ClientStatus status) {
         Client client = clientRepository.save(new Client(ownerId, name, "Ніша", status,
-                null, null, null, null, null, null, null, ClientStage.BRIEF));
+                null, null, null, null, null, null, null, ClientStage.INTRO));
         if (assigneeId != null) {
             clientAssigneeRepository.save(new ClientAssignee(ownerId, client.getId(), assigneeId));
         }

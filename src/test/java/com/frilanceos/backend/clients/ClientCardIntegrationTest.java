@@ -124,7 +124,7 @@ class ClientCardIntegrationTest {
     private Map<String, Object> clientPayload(String name, List<String> assigneeIds, Integer serviceCost) {
         Map<String, Object> payload = new HashMap<>(Map.of(
                 "name", name, "niche", "Ніша", "status", "ACTIVE", "contactName", "Ігор",
-                "contactPhone", "+380501234567", "contactEmail", "igor@example.com", "stage", "BRIEF",
+                "contactPhone", "+380501234567", "contactEmail", "igor@example.com", "stage", "INTRO",
                 "assigneeIds", assigneeIds));
         if (serviceCost != null) {
             payload.put("serviceCost", serviceCost);

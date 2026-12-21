@@ -79,7 +79,7 @@ class ClientServiceTest {
     private Client sampleClient() {
         Client client = new Client(tenantId, "MUSE'23", "Beauty", ClientStatus.ACTIVE, "Преміум",
                 LocalDate.now().minusMonths(2), BigDecimal.valueOf(32000), "Наталія Вовк", "Засновниця",
-                "+380501234567", "natalia@example.com", ClientStage.REPORT);
+                "+380501234567", "natalia@example.com", ClientStage.ACTIVE);
         setEntityId(client, UUID.randomUUID());
         return client;
     }

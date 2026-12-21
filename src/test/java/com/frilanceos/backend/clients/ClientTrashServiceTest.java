@@ -82,7 +82,7 @@ class ClientTrashServiceTest {
 
     private Client activeClient() {
         Client client = new Client(tenantId, "MUSE'23", "Beauty", ClientStatus.ACTIVE,
-                null, null, null, null, null, null, null, ClientStage.BRIEF);
+                null, null, null, null, null, null, null, ClientStage.INTRO);
         ReflectionTestUtils.setField(client, "id", UUID.randomUUID());
         return client;
     }

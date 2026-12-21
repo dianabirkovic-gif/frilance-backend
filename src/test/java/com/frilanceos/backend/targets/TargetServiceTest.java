@@ -82,7 +82,7 @@ class TargetServiceTest {
 
     private Client visibleClient(ClientStatus status) {
         Client client = new Client(tenantId, "MUSE'23", "Beauty", status,
-                null, null, null, null, null, null, null, ClientStage.BRIEF);
+                null, null, null, null, null, null, null, ClientStage.INTRO);
         ReflectionTestUtils.setField(client, "id", UUID.randomUUID());
         when(clientRepository.findById(any())).thenReturn(Optional.of(client));
         return client;
@@ -90,7 +90,7 @@ class TargetServiceTest {
 
     private Client plainClient() {
         Client client = new Client(tenantId, "MUSE'23", "Beauty", ClientStatus.ACTIVE,
-                null, null, null, null, null, null, null, ClientStage.BRIEF);
+                null, null, null, null, null, null, null, ClientStage.INTRO);
         ReflectionTestUtils.setField(client, "id", UUID.randomUUID());
         return client;
     }

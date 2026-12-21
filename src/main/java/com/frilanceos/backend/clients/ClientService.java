@@ -156,7 +156,7 @@ public class ClientService {
                 tenantId, request.name(), request.niche(), request.status(),
                 request.tariffPlan(), request.cooperationStartDate(), request.serviceCost(),
                 request.contactName(), request.contactRole(), request.contactPhone(), request.contactEmail(),
-                request.stage() != null ? request.stage() : ClientStage.BRIEF);
+                request.stage() != null ? request.stage() : ClientStage.INTRO);
         clientRepository.save(client);
         replaceAssignees(client, assignees);
         return toDetail(client, LocalDate.now(), revenueFor(currentUser, LocalDate.now()));

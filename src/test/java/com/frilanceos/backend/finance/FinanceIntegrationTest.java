@@ -131,7 +131,7 @@ class FinanceIntegrationTest {
 
     private Client saveClient(UUID ownerId, String name) {
         return clientRepository.save(new Client(ownerId, name, "Ніша", ClientStatus.ACTIVE,
-                null, null, null, null, null, null, null, ClientStage.BRIEF));
+                null, null, null, null, null, null, null, ClientStage.INTRO));
     }
 
     private FinanceEntry saveEntry(UUID ownerId, FinanceEntryType type, String amount, LocalDate date,

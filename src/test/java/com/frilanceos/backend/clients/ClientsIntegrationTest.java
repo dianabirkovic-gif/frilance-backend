@@ -95,7 +95,7 @@ class ClientsIntegrationTest {
         AuthResponse ownerA = registerAgencyOwner();
         UUID ownerAId = jwtService.parse(ownerA.accessToken()).userId();
         clientRepository.save(new Client(ownerAId, "Клієнт A", "Ніша", ClientStatus.ACTIVE,
-                null, null, null, null, null, null, null, ClientStage.BRIEF));
+                null, null, null, null, null, null, null, ClientStage.INTRO));
 
         AuthResponse ownerB = registerAgencyOwner();
 
@@ -122,10 +122,10 @@ class ClientsIntegrationTest {
         String smmToken = jwtService.issueAccessToken(smm);
 
         Client staffed = clientRepository.save(new Client(ownerId, "Клієнт СММ", "Ніша", ClientStatus.ACTIVE,
-                null, null, null, null, null, null, null, ClientStage.BRIEF));
+                null, null, null, null, null, null, null, ClientStage.INTRO));
         clientAssigneeRepository.save(new ClientAssignee(ownerId, staffed.getId(), smm.getId()));
         clientRepository.save(new Client(ownerId, "Клієнт іншого", "Ніша", ClientStatus.ACTIVE,
-                null, null, null, null, null, null, null, ClientStage.BRIEF));
+                null, null, null, null, null, null, null, ClientStage.INTRO));
 
         ResponseEntity<ClientListItemDto[]> response = restTemplate.exchange(
                 url("/api/v1/clients"), HttpMethod.GET, new HttpEntity<>(bearer(smmToken)),
@@ -329,8 +329,8 @@ class ClientsIntegrationTest {
                 "contactName", "Ігор Петренко",
                 "contactPhone", "+380501234567",
                 "contactEmail", "igor@example.com",
-                // Required by PUT (@NotNull); POST ignores it and starts at BRIEF.
-                "stage", "BRIEF",
+                // Required by PUT (@NotNull); POST ignores it and starts at INTRO.
+                "stage", "INTRO",
                 "assigneeIds", assigneeIds);
     }
 

@@ -61,6 +61,33 @@ public class Client extends TenantScopedEntity {
     @Column(nullable = false)
     private ClientStage stage;
 
+    // The client's package: what the agency does each month, how the client pays, and the day of
+    // the month their month starts on. The month's checklist is built from it (ClientMonthService).
+    @Column(name = "pkg_smm", nullable = false)
+    private boolean pkgSmm = true;
+
+    @Column(name = "pkg_shoot", nullable = false)
+    private boolean pkgShoot;
+
+    @Column(name = "pkg_target", nullable = false)
+    private boolean pkgTarget;
+
+    @Column(name = "posts_per_month")
+    private Integer postsPerMonth;
+
+    @Column(name = "stories_per_month")
+    private Integer storiesPerMonth;
+
+    @Column(name = "reels_per_month")
+    private Integer reelsPerMonth;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "payment_terms", nullable = false)
+    private PaymentTerms paymentTerms = PaymentTerms.ADVANCE;
+
+    @Column(name = "cycle_start_day", nullable = false)
+    private int cycleStartDay = 1;
+
     /** When this client was moved to the trash; null for every client the app can see. */
     @Column(name = "deleted_at")
     private Instant deletedAt;
@@ -150,6 +177,55 @@ public class Client extends TenantScopedEntity {
         this.contactRole = contactRole;
         this.contactPhone = contactPhone;
         this.contactEmail = contactEmail;
+        this.stage = stage;
+    }
+
+    public boolean isPkgSmm() {
+        return pkgSmm;
+    }
+
+    public boolean isPkgShoot() {
+        return pkgShoot;
+    }
+
+    public boolean isPkgTarget() {
+        return pkgTarget;
+    }
+
+    public Integer getPostsPerMonth() {
+        return postsPerMonth;
+    }
+
+    public Integer getStoriesPerMonth() {
+        return storiesPerMonth;
+    }
+
+    public Integer getReelsPerMonth() {
+        return reelsPerMonth;
+    }
+
+    public PaymentTerms getPaymentTerms() {
+        return paymentTerms;
+    }
+
+    public int getCycleStartDay() {
+        return cycleStartDay;
+    }
+
+    public void updatePackage(boolean smm, boolean shoot, boolean target, Integer posts, Integer stories,
+                              Integer reels, PaymentTerms terms, int cycleStartDay, BigDecimal monthlyAmount) {
+        this.pkgSmm = smm;
+        this.pkgShoot = shoot;
+        this.pkgTarget = target;
+        this.postsPerMonth = posts;
+        this.storiesPerMonth = stories;
+        this.reelsPerMonth = reels;
+        this.paymentTerms = terms;
+        this.cycleStartDay = cycleStartDay;
+        this.serviceCost = monthlyAmount;
+    }
+
+    public void updateStage(ClientStage stage) {
         this.stage = stage;
     }
 
