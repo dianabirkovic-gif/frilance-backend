@@ -89,7 +89,7 @@ app:
     # reason as the secret.
     allowed-origins: ${CORS_ALLOWED_ORIGINS}
   telegram:
-    # The Freelance OS bot (made with @BotFather). With no token, Telegram is off:
+    # The Vedy bot (made with @BotFather). With no token, Telegram is off:
     # «Підключити Telegram» says it isn't set up yet and nothing is sent.
     bot-token: ${TELEGRAM_BOT_TOKEN:}
     # The bot's @name without the @, for the t.me link the site opens.

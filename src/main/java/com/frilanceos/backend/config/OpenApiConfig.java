@@ -16,7 +16,7 @@ public class OpenApiConfig {
     @Bean
     public OpenAPI frilanceOsOpenApi() {
         return new OpenAPI()
-                .info(new Info().title("Freelance OS API").version("v1"))
+                .info(new Info().title("Vedy API").version("v1"))
                 .addSecurityItem(new SecurityRequirement().addList(BEARER_SCHEME))
                 .components(new Components().addSecuritySchemes(BEARER_SCHEME,
                         new SecurityScheme()

@@ -87,7 +87,7 @@ public class HttpTelegramClient implements TelegramClient {
                     "allowed_updates", new String[] {"message"}));
             log.info("Telegram webhook registered");
             call("setMyCommands", Map.of("commands", List.of(
-                    Map.of("command", "feedback", "description", "Залишити відгук про Freelance OS"),
+                    Map.of("command", "feedback", "description", "Залишити відгук про Vedy"),
                     Map.of("command", "stop", "description", "Вимкнути сповіщення"))));
         } catch (RuntimeException e) {
             log.warn("Could not register the Telegram webhook: {}", e.getClass().getSimpleName());

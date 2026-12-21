@@ -101,16 +101,16 @@ public class PasswordResetService {
         String body = """
                 Вітаємо, %s!
 
-                Ви або хтось інший попросили змінити пароль у Freelance OS.
+                Ви або хтось інший попросили змінити пароль у Vedy.
                 Щоб задати новий пароль, відкрийте це посилання протягом години:
 
                 %s
 
                 Якщо ви нічого не просили, просто проігноруйте цей лист, і пароль лишиться тим самим.
 
-                Freelance OS
+                Vedy
                 """.formatted(user.getFullName(), link);
-        return new PendingMail(user.getEmail(), "Зміна пароля у Freelance OS", body);
+        return new PendingMail(user.getEmail(), "Зміна пароля у Vedy", body);
     }
 
     /** Sets the new password; any failure is the same generic 400. */

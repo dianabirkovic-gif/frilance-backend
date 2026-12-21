@@ -197,7 +197,7 @@ class TelegramNotificationsIntegrationTest {
         clearInvocations(telegram, mail);
 
         webhook(SECRET, userChat, "Дуже зручний контент-план, але бракує звітів для клієнта");
-        verify(telegram).sendMessage(userChat, "Дякуємо за відгук! Ми додали 14 днів безкоштовного доступу до Freelance OS.");
+        verify(telegram).sendMessage(userChat, "Дякуємо за відгук! Ми додали 14 днів безкоштовного доступу до Vedy.");
         assertThat(exchange(user, HttpMethod.GET, "/api/v1/billing/subscription", null).getBody().get("accessUntil"))
                 .isNotEqualTo(trialEnd);
         ArgumentCaptor<String> notice = ArgumentCaptor.forClass(String.class);

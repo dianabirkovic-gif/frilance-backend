@@ -27,7 +27,7 @@ import org.springframework.transaction.event.TransactionalEventListener;
 public class FeedbackNotifier {
 
     private static final Logger log = LoggerFactory.getLogger(FeedbackNotifier.class);
-    static final String SUBJECT = "Новий відгук у Freelance OS";
+    static final String SUBJECT = "Новий відгук у Vedy";
 
     private final UserAccountRepository userAccountRepository;
     private final TelegramClient telegram;

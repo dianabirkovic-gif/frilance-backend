@@ -21,7 +21,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * The Freelance OS bot. Connecting a person's Telegram: «Підключити Telegram»
+ * The Vedy bot. Connecting a person's Telegram: «Підключити Telegram»
  * makes a one-time code and a t.me link; the person taps Start, Telegram sends
  * the bot "/start CODE", and the webhook ties that chat to the account.
  *
@@ -37,19 +37,19 @@ public class TelegramService {
     static final Duration FEEDBACK_WINDOW = Duration.ofMinutes(30);
     private static final SecureRandom RANDOM = new SecureRandom();
 
-    static final String CONNECTED_TEXT = "Готово! Telegram підключено до Freelance OS. Сюди приходитимуть повідомлення,"
+    static final String CONNECTED_TEXT = "Готово! Telegram підключено до Vedy. Сюди приходитимуть повідомлення,"
             + " коли клієнт погодить пост або попросить правки.\n\nЩоб вимкнути, надішли /stop"
             + " або натисни «Відключити» в Налаштуваннях на сайті.";
-    static final String EXPIRED_TEXT = "Це посилання вже не діє. Відкрий Налаштування у Freelance OS"
+    static final String EXPIRED_TEXT = "Це посилання вже не діє. Відкрий Налаштування у Vedy"
             + " і натисни «Підключити Telegram» ще раз.";
-    static final String HELLO_TEXT = "Це бот Freelance OS. Щоб отримувати сповіщення й залишити відгук,"
+    static final String HELLO_TEXT = "Це бот Vedy. Щоб отримувати сповіщення й залишити відгук,"
             + " відкрий Налаштування на сайті й натисни «Підключити Telegram».";
     static final String HELLO_CONNECTED_TEXT = "Telegram підключено, сюди приходять сповіщення про відповіді клієнтів."
-            + "\n\n/feedback — залишити відгук про Freelance OS\n/stop — вимкнути сповіщення";
+            + "\n\n/feedback — залишити відгук про Vedy\n/stop — вимкнути сповіщення";
     static final String FEEDBACK_ASK_TEXT = "Напиши відгук одним повідомленням: що подобається, що заважає, чого бракує."
             + " Підійде будь-який чесний відгук, і похвала, і критика.";
     static final String FEEDBACK_NOT_CONNECTED_TEXT = "Щоб ми зарахували відгук до твого акаунта, спершу відкрий"
-            + " Налаштування на сайті Freelance OS і натисни «Підключити Telegram». Потім надішли /feedback.";
+            + " Налаштування на сайті Vedy і натисни «Підключити Telegram». Потім надішли /feedback.";
     static final String FEEDBACK_THANKS_TEXT = "Дякуємо за відгук! Ми його прочитаємо.";
     static final String FEEDBACK_TOO_SHORT_TEXT = "Напиши, будь ласка, трохи докладніше: хоча б 20 символів."
             + " Надішли відгук ще раз наступним повідомленням.";
@@ -176,7 +176,7 @@ public class TelegramService {
             boolean bonus = subscriptionService.leaveFeedbackFromTelegram(account.tenantId(), account.getId(), review);
             return bonus
                     ? "Дякуємо за відгук! Ми додали " + subscriptionService.reviewBonusDays()
-                            + " днів безкоштовного доступу до Freelance OS."
+                            + " днів безкоштовного доступу до Vedy."
                     : FEEDBACK_THANKS_TEXT;
         } catch (ApiException e) {
             return "FEEDBACK_LIMIT".equals(e.getCode()) ? FEEDBACK_LIMIT_TEXT : FEEDBACK_TOO_SHORT_TEXT;
