@@ -120,6 +120,12 @@ public class ClientWorkService {
 
     @Transactional
     public ClientRequestDto createFromCabinet(UUID tenantId, Client client, NewClientRequest request) {
+        return createFromCabinet(tenantId, client, request, null);
+    }
+
+    /** {@code who}: the person in the cabinet who sent it, e.g. "Олена, адміністратор"; null when unknown. */
+    @Transactional
+    public ClientRequestDto createFromCabinet(UUID tenantId, Client client, NewClientRequest request, String who) {
         String title = request.title() == null ? "" : request.title().strip();
         if (title.isEmpty()) {
             throw ApiException.badRequest("Say what you need").withCode("REQUEST_TITLE_REQUIRED");
@@ -129,10 +135,12 @@ public class ClientWorkService {
             throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "Too many requests are waiting", "TOO_MANY_OPEN_REQUESTS");
         }
         String details = request.details() == null || request.details().isBlank() ? null : request.details().strip();
-        ClientRequest saved = requestRepository.save(new ClientRequest(tenantId, client.getId(), title, details,
-                request.urgent(), Instant.now(clock)));
+        ClientRequest fresh = new ClientRequest(tenantId, client.getId(), title, details,
+                request.urgent(), Instant.now(clock));
+        fresh.requestedBy(who);
+        ClientRequest saved = requestRepository.save(fresh);
         events.publishEvent(new ClientRequestEvent(tenantId, client.getId(), client.getName(), title, details,
-                request.urgent()));
+                request.urgent(), who));
         return toDto(saved);
     }
 
@@ -152,6 +160,6 @@ public class ClientWorkService {
     static ClientRequestDto toDto(ClientRequest request) {
         return new ClientRequestDto(request.getId().toString(), request.getClientId().toString(), request.getTitle(),
                 request.getDetails(), request.isUrgent(), request.getStatus(), request.getCreatedAt(),
-                request.getDoneAt());
+                request.getDoneAt(), request.getRequestedBy());
     }
 }

@@ -74,6 +74,8 @@ public final class ContentPlanResponse {
             String clientDecision,
             String clientComment,
             java.time.Instant clientDecidedAt,
+            /** Who on the client's side answered, when the cabinet knows. */
+            String clientDecidedBy,
             /** Pictures and videos, in carousel order. */
             List<PostMediaDto> media
     ) {

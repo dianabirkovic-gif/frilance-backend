@@ -127,7 +127,7 @@ class TelegramNotificationsIntegrationTest {
         String postId = (String) post(headers, "/api/v1/content-plan/posts", Map.of(
                 "clientId", clientId, "type", "REELS", "title", "Новорічне меню",
                 "scheduledDate", date.toString(), "status", "REVIEW")).get("id");
-        String token = (String) post(headers, "/api/v1/clients/" + clientId + "/portal-link", Map.of()).get("token");
+        String token = (String) post(headers, "/api/v1/clients/" + clientId + "/portal-people", Map.of("role", "OWNER", "canApprove", true, "seeAds", true, "seePayments", true, "canRequest", true)).get("token");
         clearInvocations(telegram);
 
         ResponseEntity<Map> decided = restTemplate.exchange(

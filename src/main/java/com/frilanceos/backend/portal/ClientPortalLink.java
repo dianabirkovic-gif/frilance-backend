@@ -3,15 +3,18 @@ package com.frilanceos.backend.portal;
 import com.frilanceos.backend.common.tenant.TenantScopedEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
 import java.time.Instant;
 import java.util.UUID;
 
 /**
- * The private link that opens one client's cabinet. Whoever holds the token
- * sees that client's plan and ad results and can answer posts sent for
- * approval, so it is long and random (256 bits) and the agency can replace it
- * or switch it off at any time. One link per client.
+ * One person's private link to a client's cabinet. A client can have several
+ * people (owner, administrator, manager…), each with their own link and their
+ * own access: whether they approve posts, see ad results, see payments and send
+ * requests. Whoever holds the token is that person, so it is long and random
+ * (256 bits) and the agency can replace it or switch it off at any time.
  *
  * <p>The token is kept as is, not hashed, so the agency can copy the same
  * link again from the client card. What it guards is that one client's own
@@ -24,11 +27,30 @@ public class ClientPortalLink extends TenantScopedEntity {
     @Column(name = "client_id", nullable = false, updatable = false)
     private UUID clientId;
 
-    @Column(name = "token", nullable = false, updatable = false)
+    @Column(name = "token", nullable = false)
     private String token;
 
-    @Column(name = "created_at", nullable = false, updatable = false)
+    @Column(name = "created_at", nullable = false)
     private Instant createdAt;
+
+    @Column(name = "person_name")
+    private String personName;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "person_role", nullable = false)
+    private PortalRole personRole = PortalRole.OWNER;
+
+    @Column(name = "can_approve", nullable = false)
+    private boolean canApprove = true;
+
+    @Column(name = "see_ads", nullable = false)
+    private boolean seeAds = true;
+
+    @Column(name = "see_payments", nullable = false)
+    private boolean seePayments = true;
+
+    @Column(name = "can_request", nullable = false)
+    private boolean canRequest = true;
 
     protected ClientPortalLink() {
     }
@@ -50,5 +72,45 @@ public class ClientPortalLink extends TenantScopedEntity {
 
     public Instant getCreatedAt() {
         return createdAt;
+    }
+
+    public String getPersonName() {
+        return personName;
+    }
+
+    public PortalRole getPersonRole() {
+        return personRole;
+    }
+
+    public boolean canApprove() {
+        return canApprove;
+    }
+
+    public boolean seesAds() {
+        return seeAds;
+    }
+
+    public boolean seesPayments() {
+        return seePayments;
+    }
+
+    public boolean canRequest() {
+        return canRequest;
+    }
+
+    public void describe(String name, PortalRole role, boolean approve, boolean ads, boolean payments,
+                         boolean request) {
+        this.personName = name;
+        this.personRole = role;
+        this.canApprove = approve;
+        this.seeAds = ads;
+        this.seePayments = payments;
+        this.canRequest = request;
+    }
+
+    /** A new address for the same person: the old one stops working at once. */
+    public void renew(String newToken, Instant at) {
+        this.token = newToken;
+        this.createdAt = at;
     }
 }

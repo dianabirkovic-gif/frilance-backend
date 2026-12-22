@@ -108,7 +108,7 @@ class PaymentReminderIntegrationTest {
                 "PENDING", null);
 
         // The cabinet shows only this client's invoices, overdue first, with the payment details.
-        String token = (String) post(headers, "/api/v1/clients/" + clientId + "/portal-link", Map.of()).get("token");
+        String token = (String) post(headers, "/api/v1/clients/" + clientId + "/portal-people", Map.of("role", "OWNER", "canApprove", true, "seeAds", true, "seePayments", true, "canRequest", true)).get("token");
         Map<String, Object> cabinet = restTemplate.getForObject(url("/api/v1/portal/" + token), Map.class);
         assertThat(cabinet).containsEntry("financeEnabled", true)
                 .containsEntry("paymentDetails", "IBAN UA00 0000 0000\nФОП Тестова");

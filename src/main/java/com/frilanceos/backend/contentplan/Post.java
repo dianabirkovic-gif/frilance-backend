@@ -103,6 +103,9 @@ public class Post extends TenantScopedEntity {
     @Column(name = "client_decided_at")
     private Instant clientDecidedAt;
 
+    @Column(name = "client_decided_by")
+    private String clientDecidedBy;
+
     /**
      * Pictures and videos, read-only from here: {@link PostMediaService} adds
      * and removes rows on their own, and the rows go with the post
@@ -214,6 +217,7 @@ public class Post extends TenantScopedEntity {
             this.clientDecision = null;
             this.clientComment = null;
             this.clientDecidedAt = null;
+            this.clientDecidedBy = null;
         }
         this.status = status;
         if (status != PostStatus.PUBLISHED) {
@@ -248,7 +252,16 @@ public class Post extends TenantScopedEntity {
      * back to DRAFT, where the team picks it up and the client stops seeing it
      * until it is sent for approval again.
      */
+    public String getClientDecidedBy() {
+        return clientDecidedBy;
+    }
+
     public void recordClientDecision(ClientDecision decision, String comment, Instant at) {
+        recordClientDecision(decision, comment, at, null);
+    }
+
+    public void recordClientDecision(ClientDecision decision, String comment, Instant at, String by) {
+        this.clientDecidedBy = by;
         this.clientDecision = decision;
         this.clientComment = comment == null || comment.isBlank() ? null : comment.strip();
         this.clientDecidedAt = at;

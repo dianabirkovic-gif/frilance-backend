@@ -15,8 +15,18 @@ public final class PortalDtos {
     private PortalDtos() {
     }
 
-    /** The agency's view of a client's link: whether there is one, and its token to build the address. */
-    public record PortalLinkDto(boolean active, String token, Instant createdAt) {
+    /**
+     * One person on the client's side with their own cabinet link, as the agency sees them: the
+     * token to build the address, and what this person may do in the cabinet.
+     */
+    public record PortalPersonDto(String id, String name, String role, String token, Instant createdAt,
+                                  boolean canApprove, boolean seeAds, boolean seePayments, boolean canRequest) {
+    }
+
+    /** Add a person or change what they may do. The content plan is always visible. */
+    public record PortalPersonRequest(@Size(max = 120) String name, @NotNull PortalRole role,
+                                      boolean canApprove, boolean seeAds, boolean seePayments,
+                                      boolean canRequest) {
     }
 
     /**
@@ -40,7 +50,13 @@ public final class PortalDtos {
             /** «Домовленості» as the agency wrote them; null when nothing is written. */
             String agreements,
             /** The client's own «Новий запит» list, newest first, with where each one stands. */
-            List<ClientRequestDto> requests
+            List<ClientRequestDto> requests,
+            /** Who this link belongs to, for the greeting; name may be null. */
+            String viewerName,
+            String viewerRole,
+            /** Whether this person may approve posts and send requests. */
+            boolean canApprove,
+            boolean canRequest
     ) {
     }
 
@@ -72,6 +88,8 @@ public final class PortalDtos {
             String caption,
             String clientDecision,
             String clientComment,
+            /** Who on the client's side answered, when the cabinet knows. */
+            String clientDecidedBy,
             /** Pictures and videos, in carousel order; bytes at {@code /api/v1/portal/{token}/media/{id}}. */
             List<PortalMediaDto> media
     ) {

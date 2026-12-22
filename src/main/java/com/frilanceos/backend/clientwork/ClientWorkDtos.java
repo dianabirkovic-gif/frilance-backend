@@ -12,7 +12,9 @@ public final class ClientWorkDtos {
     }
 
     public record ClientRequestDto(String id, String clientId, String title, String details, boolean urgent,
-                                   ClientRequestStatus status, Instant createdAt, Instant doneAt) {
+                                   ClientRequestStatus status, Instant createdAt, Instant doneAt,
+                                   /** Who on the client's side sent it, when the cabinet knows. */
+                                   String requestedBy) {
     }
 
     /** From the cabinet's «Новий запит» form. */

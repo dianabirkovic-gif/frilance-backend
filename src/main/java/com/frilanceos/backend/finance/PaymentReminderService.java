@@ -141,7 +141,11 @@ public class PaymentReminderService {
 
         UserAccount owner = ownerOf(tenantId);
         String agency = agencyNameOf(tenantId, owner);
-        String cabinet = portalLinkRepository.findByOwnerIdAndClientId(tenantId, client.getId())
+        // The cabinet link of the first person on the client's side who sees payments.
+        String cabinet = portalLinkRepository.findByOwnerIdAndClientIdOrderByCreatedAtAsc(tenantId, client.getId())
+                .stream()
+                .filter(link -> link.seesPayments())
+                .findFirst()
                 .filter(link -> !publicUrl.isBlank())
                 .map(link -> publicUrl + "/portal/" + link.getToken())
                 .orElse(null);

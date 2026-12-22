@@ -39,6 +39,10 @@ public class ClientRequest extends TenantScopedEntity {
     @Column(name = "done_at")
     private Instant doneAt;
 
+    /** Who on the client's side sent it, when the cabinet knows. */
+    @Column(name = "requested_by")
+    private String requestedBy;
+
     protected ClientRequest() {
     }
 
@@ -50,6 +54,14 @@ public class ClientRequest extends TenantScopedEntity {
         this.urgent = urgent;
         this.status = ClientRequestStatus.NEW;
         this.createdAt = createdAt;
+    }
+
+    public void requestedBy(String who) {
+        this.requestedBy = who;
+    }
+
+    public String getRequestedBy() {
+        return requestedBy;
     }
 
     public void moveTo(ClientRequestStatus status, Instant now) {

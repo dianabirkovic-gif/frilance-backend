@@ -13,5 +13,7 @@ public record ClientDecisionEvent(
         LocalDate postDate,
         UUID authorId,
         boolean approved,
-        String comment) {
+        String comment,
+        /** Who on the client's side answered, e.g. "Олена, власник"; null when unknown. */
+        String by) {
 }

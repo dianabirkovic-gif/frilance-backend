@@ -105,10 +105,12 @@ public class ClientDecisionNotifier {
         String when = event.postDate() == null ? "" : " (" + DATE.format(event.postDate()) + ")";
         StringBuilder text = new StringBuilder();
         if (event.approved()) {
-            text.append("✅ Клієнт «").append(event.clientName()).append("» погодив пост «")
+            text.append("✅ Клієнт «").append(event.clientName()).append("»").append(byOf(event.by()))
+                    .append(" погодив пост «")
                     .append(event.postTitle()).append("»").append(when).append('.');
         } else {
-            text.append("✏️ Клієнт «").append(event.clientName()).append("» просить правки до поста «")
+            text.append("✏️ Клієнт «").append(event.clientName()).append("»").append(byOf(event.by()))
+                    .append(" просить правки до поста «")
                     .append(event.postTitle()).append("»").append(when).append(':');
             String comment = event.comment() == null ? "" : event.comment().trim();
             if (comment.length() > COMMENT_LIMIT) {
@@ -125,5 +127,9 @@ public class ClientDecisionNotifier {
     @PreDestroy
     void shutdown() {
         executor.shutdown();
+    }
+
+    private static String byOf(String by) {
+        return by == null || by.isBlank() ? "" : " (" + by + ")";
     }
 }

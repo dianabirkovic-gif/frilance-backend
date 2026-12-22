@@ -28,7 +28,8 @@ import com.frilanceos.backend.portal.PortalDtos.Decision;
 import com.frilanceos.backend.portal.PortalDtos.DecisionRequest;
 import com.frilanceos.backend.portal.PortalDtos.PortalCampaignDto;
 import com.frilanceos.backend.portal.PortalDtos.PortalDto;
-import com.frilanceos.backend.portal.PortalDtos.PortalLinkDto;
+import com.frilanceos.backend.portal.PortalDtos.PortalPersonDto;
+import com.frilanceos.backend.portal.PortalDtos.PortalPersonRequest;
 import com.frilanceos.backend.portal.PortalDtos.PortalMediaDto;
 import com.frilanceos.backend.contentplan.PostMedia;
 import com.frilanceos.backend.contentplan.PostMediaRepository;
@@ -124,38 +125,84 @@ public class ClientPortalService {
         this.clock = Clock.systemDefaultZone();
     }
 
-    // ---- The agency's side: make, copy, replace or switch off a client's link ----
+    // ---- The agency's side: the people on the client's side, each with their own link ----
+
+    /** The most people one client's cabinet takes. */
+    static final int PEOPLE_LIMIT = 10;
 
     @Transactional(readOnly = true)
-    public PortalLinkDto getLink(SecurityUser currentUser, UUID clientId) {
+    public List<PortalPersonDto> listPeople(SecurityUser currentUser, UUID clientId) {
         accessService.requireView(currentUser, AppSection.CLIENTS);
         Client client = clientVisibility.findVisibleOrThrow(currentUser, clientId);
-        return linkRepository.findByOwnerIdAndClientId(TenantContext.currentTenantId(), client.getId())
-                .map(ClientPortalService::toLinkDto)
-                .orElse(new PortalLinkDto(false, null, null));
+        return linkRepository.findByOwnerIdAndClientIdOrderByCreatedAtAsc(TenantContext.currentTenantId(), client.getId())
+                .stream()
+                .map(ClientPortalService::toPersonDto)
+                .toList();
     }
 
-    /** Makes the link, or replaces it: the old address stops working at once. */
     @Transactional
-    public PortalLinkDto createLink(SecurityUser currentUser, UUID clientId) {
+    public PortalPersonDto addPerson(SecurityUser currentUser, UUID clientId, PortalPersonRequest request) {
         accessService.requireEdit(currentUser, AppSection.CLIENTS);
         Client client = clientVisibility.findVisibleOrThrow(currentUser, clientId);
         UUID tenantId = TenantContext.currentTenantId();
-        linkRepository.findByOwnerIdAndClientId(tenantId, client.getId()).ifPresent(existing -> {
-            linkRepository.delete(existing);
-            linkRepository.flush();
-        });
-        ClientPortalLink link = linkRepository.save(
-                new ClientPortalLink(tenantId, client.getId(), newToken(), Instant.now(clock)));
-        return toLinkDto(link);
+        if (linkRepository.countByOwnerIdAndClientId(tenantId, client.getId()) >= PEOPLE_LIMIT) {
+            throw ApiException.conflict("This client already has " + PEOPLE_LIMIT + " people in the cabinet")
+                    .withCode("TOO_MANY_PORTAL_PEOPLE");
+        }
+        ClientPortalLink link = new ClientPortalLink(tenantId, client.getId(), newToken(), Instant.now(clock));
+        describe(link, request);
+        return toPersonDto(linkRepository.save(link));
     }
 
     @Transactional
-    public void revokeLink(SecurityUser currentUser, UUID clientId) {
+    public PortalPersonDto updatePerson(SecurityUser currentUser, UUID clientId, UUID personId,
+                                        PortalPersonRequest request) {
+        ClientPortalLink link = findPersonOrThrow(currentUser, clientId, personId);
+        describe(link, request);
+        return toPersonDto(link);
+    }
+
+    /** A new address for the same person: the old one stops working at once. */
+    @Transactional
+    public PortalPersonDto renewPerson(SecurityUser currentUser, UUID clientId, UUID personId) {
+        ClientPortalLink link = findPersonOrThrow(currentUser, clientId, personId);
+        link.renew(newToken(), Instant.now(clock));
+        return toPersonDto(link);
+    }
+
+    @Transactional
+    public void removePerson(SecurityUser currentUser, UUID clientId, UUID personId) {
+        linkRepository.delete(findPersonOrThrow(currentUser, clientId, personId));
+    }
+
+    private ClientPortalLink findPersonOrThrow(SecurityUser currentUser, UUID clientId, UUID personId) {
         accessService.requireEdit(currentUser, AppSection.CLIENTS);
         Client client = clientVisibility.findVisibleOrThrow(currentUser, clientId);
-        linkRepository.findByOwnerIdAndClientId(TenantContext.currentTenantId(), client.getId())
-                .ifPresent(linkRepository::delete);
+        return linkRepository.findByOwnerIdAndClientIdAndId(TenantContext.currentTenantId(), client.getId(), personId)
+                .orElseThrow(() -> ApiException.notFound("Person not found"));
+    }
+
+    private static void describe(ClientPortalLink link, PortalPersonRequest request) {
+        String name = request.name() == null || request.name().isBlank() ? null : request.name().strip();
+        link.describe(name, request.role(), request.canApprove(), request.seeAds(), request.seePayments(),
+                request.canRequest());
+    }
+
+    /** "Олена, адміністратор", "адміністратор" or "Олена": how the team sees who answered. */
+    static String who(ClientPortalLink link) {
+        String role = switch (link.getPersonRole()) {
+            case OWNER -> "власник";
+            case ADMIN -> "адміністратор";
+            case MANAGER -> "менеджер";
+            case MARKETER -> "маркетолог";
+            case OTHER -> null;
+        };
+        String name = link.getPersonName();
+        if (name == null) {
+            // An unnamed owner is the client themselves: nothing to add to the client's name.
+            return link.getPersonRole() == PortalRole.OWNER ? null : role;
+        }
+        return role == null ? name : name + ", " + role;
     }
 
     // ---- The client's side: no account, the token is the key ----
@@ -171,7 +218,7 @@ public class ClientPortalService {
 
         Set<AppSection> disabled = accessService.disabledSectionsOf(tenantId);
         boolean contentEnabled = !disabled.contains(AppSection.CONTENT);
-        boolean targetEnabled = !disabled.contains(AppSection.TARGET);
+        boolean targetEnabled = !disabled.contains(AppSection.TARGET) && link.seesAds();
 
         List<PortalPostDto> posts = contentEnabled
                 ? postRepository.findByOwnerIdAndClientIdInAndScheduledDateBetweenOrderByScheduledDateAscTitleAsc(
@@ -183,7 +230,7 @@ public class ClientPortalService {
 
         List<PortalCampaignDto> campaigns = targetEnabled ? campaignsFor(tenantId, client, from, to) : List.of();
 
-        boolean financeEnabled = !disabled.contains(AppSection.FINANCE);
+        boolean financeEnabled = !disabled.contains(AppSection.FINANCE) && link.seesPayments();
         List<PortalInvoiceDto> invoices = financeEnabled ? invoicesFor(tenantId, client, yearMonth) : List.of();
         String paymentDetails = financeEnabled
                 ? userAccountRepository.findById(tenantId).map(UserAccount::getPaymentDetails).orElse(null)
@@ -192,7 +239,8 @@ public class ClientPortalService {
         return new PortalDto(client.getName(), agencyNameOf(tenantId), yearMonth.toString(),
                 contentEnabled, targetEnabled, posts, campaigns, financeEnabled, invoices, paymentDetails,
                 clientWorkService.agreementFor(tenantId, client.getId()),
-                clientWorkService.forCabinet(tenantId, client.getId()));
+                clientWorkService.forCabinet(tenantId, client.getId()),
+                link.getPersonName(), link.getPersonRole().name(), link.canApprove(), link.canRequest());
     }
 
     /** «Новий запит» from the cabinet: lands with the team as a task, with a Telegram notice. */
@@ -200,7 +248,10 @@ public class ClientPortalService {
     public ClientRequestDto createRequest(String token, NewClientRequest request) {
         ClientPortalLink link = findLinkOrThrow(token);
         Client client = findClientOrThrow(link);
-        return clientWorkService.createFromCabinet(link.getOwnerId(), client, request);
+        if (!link.canRequest()) {
+            throw ApiException.forbidden("This link can't send requests").withCode("PORTAL_NO_REQUESTS");
+        }
+        return clientWorkService.createFromCabinet(link.getOwnerId(), client, request, who(link));
     }
 
     /**
@@ -242,6 +293,9 @@ public class ClientPortalService {
         if (accessService.disabledSectionsOf(link.getOwnerId()).contains(AppSection.CONTENT)) {
             throw ApiException.notFound("Post not found");
         }
+        if (!link.canApprove()) {
+            throw ApiException.forbidden("This link can't approve posts").withCode("PORTAL_NO_APPROVAL");
+        }
         Post post = postRepository.findById(postId)
                 .filter(candidate -> candidate.getOwnerId().equals(link.getOwnerId())
                         && candidate.getClientId().equals(client.getId())
@@ -255,11 +309,12 @@ public class ClientPortalService {
         if (!approve && (request.comment() == null || request.comment().isBlank())) {
             throw ApiException.badRequest("Say what to change").withCode("COMMENT_REQUIRED");
         }
+        String who = who(link);
         post.recordClientDecision(approve ? ClientDecision.APPROVED : ClientDecision.CHANGES_REQUESTED,
-                request.comment(), Instant.now(clock));
+                request.comment(), Instant.now(clock), who);
         events.publishEvent(new ClientDecisionEvent(link.getOwnerId(), client.getId(), client.getName(),
                 post.getId(), post.getTitle(), post.getScheduledDate(), post.getAuthorId(), approve,
-                approve ? null : request.comment()));
+                approve ? null : request.comment(), who));
         return toPortalPost(post);
     }
 
@@ -327,6 +382,7 @@ public class ClientPortalService {
                 post.getCaption(),
                 post.getClientDecision() != null ? post.getClientDecision().name() : null,
                 post.getClientComment(),
+                post.getClientDecidedBy(),
                 post.getMedia().stream()
                         .map(media -> new PortalMediaDto(media.getId().toString(), media.getKind().name(),
                                 media.getOriginalName()))
@@ -356,8 +412,10 @@ public class ClientPortalService {
         return postMediaService.contentOf(media);
     }
 
-    private static PortalLinkDto toLinkDto(ClientPortalLink link) {
-        return new PortalLinkDto(true, link.getToken(), link.getCreatedAt());
+    private static PortalPersonDto toPersonDto(ClientPortalLink link) {
+        return new PortalPersonDto(link.getId().toString(), link.getPersonName(), link.getPersonRole().name(),
+                link.getToken(), link.getCreatedAt(), link.canApprove(), link.seesAds(), link.seesPayments(),
+                link.canRequest());
     }
 
     private static String newToken() {

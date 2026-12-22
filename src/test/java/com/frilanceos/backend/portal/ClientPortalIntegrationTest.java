@@ -96,11 +96,14 @@ class ClientPortalIntegrationTest {
                         "impressions", 10000, "reach", 8000, "clicks", 200, "leads", 10), headers), Map.class);
         assertThat(stat.getStatusCode()).isEqualTo(HttpStatus.OK);
 
-        Map<String, Object> noLink = get(headers, "/api/v1/clients/" + clientId + "/portal-link");
-        assertThat(noLink.get("active")).isEqualTo(false);
-        String token = (String) post(headers, "/api/v1/clients/" + clientId + "/portal-link", Map.of()).get("token");
+        ResponseEntity<List> noPeople = restTemplate.exchange(url("/api/v1/clients/" + clientId + "/portal-people"),
+                HttpMethod.GET, new HttpEntity<>(headers), List.class);
+        assertThat(noPeople.getBody()).isEmpty();
+        Map<String, Object> person = post(headers, "/api/v1/clients/" + clientId + "/portal-people",
+                Map.of("role", "OWNER", "canApprove", true, "seeAds", true, "seePayments", true, "canRequest", true));
+        String personId = (String) person.get("id");
+        String token = (String) person.get("token");
         assertThat(token).hasSizeGreaterThanOrEqualTo(40);
-        assertThat(get(headers, "/api/v1/clients/" + clientId + "/portal-link").get("token")).isEqualTo(token);
 
         // The client opens it with no account at all.
         Map<String, Object> portal = get(new HttpHeaders(), "/api/v1/portal/" + token + "?month=" + month);
@@ -147,14 +150,84 @@ class ClientPortalIntegrationTest {
         assertThat(approved.get("status")).isEqualTo("READY");
 
         // A new link replaces the old one.
-        String newToken = (String) post(headers, "/api/v1/clients/" + clientId + "/portal-link", Map.of()).get("token");
+        String newToken = (String) post(headers,
+                "/api/v1/clients/" + clientId + "/portal-people/" + personId + "/renew", Map.of()).get("token");
         assertThat(newToken).isNotEqualTo(token);
         assertThat(restTemplate.getForEntity(url("/api/v1/portal/" + token), String.class).getStatusCode())
                 .isEqualTo(HttpStatus.NOT_FOUND);
-        restTemplate.exchange(url("/api/v1/clients/" + clientId + "/portal-link"), HttpMethod.DELETE,
+        restTemplate.exchange(url("/api/v1/clients/" + clientId + "/portal-people/" + personId), HttpMethod.DELETE,
                 new HttpEntity<>(headers), Void.class);
         assertThat(restTemplate.getForEntity(url("/api/v1/portal/" + newToken), String.class).getStatusCode())
                 .isEqualTo(HttpStatus.NOT_FOUND);
+    }
+
+    /**
+     * Several people on one client's side, each with their own link: a manager who can't approve
+     * or see payments, an owner who can. Each answer says who gave it, and one person's link can be
+     * switched off without touching the others.
+     */
+    @Test
+    @SuppressWarnings("unchecked")
+    void severalPeopleOnTheClientsSideEachWithTheirOwnAccess() {
+        AuthResponse auth = restTemplate.postForObject(url("/api/v1/auth/register"),
+                new RegisterRequest("people-" + UUID.randomUUID() + "@example.com", "password123",
+                        "Агенція", WorkMode.AGENCY),
+                AuthResponse.class);
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBearerAuth(auth.accessToken());
+        LocalDate today = LocalDate.now();
+        String month = YearMonth.from(today).toString();
+        String clientId = (String) post(headers, "/api/v1/clients", Map.of(
+                "name", "Готель", "status", "ACTIVE", "contactName", "Олена",
+                "contactPhone", "+380000000000", "contactEmail", "hotel@example.com")).get("id");
+        String postId = (String) post(headers, "/api/v1/content-plan/posts", Map.of(
+                "clientId", clientId, "type", "POST", "title", "Пост про SPA",
+                "scheduledDate", today.toString(), "status", "REVIEW")).get("id");
+
+        Map<String, Object> owner = post(headers, "/api/v1/clients/" + clientId + "/portal-people",
+                Map.of("name", "Олена", "role", "OWNER", "canApprove", true, "seeAds", true, "seePayments", true,
+                        "canRequest", true));
+        Map<String, Object> manager = post(headers, "/api/v1/clients/" + clientId + "/portal-people",
+                Map.of("name", "Ігор", "role", "MANAGER", "canApprove", false, "seeAds", true, "seePayments", false,
+                        "canRequest", true));
+        String ownerToken = (String) owner.get("token");
+        String managerToken = (String) manager.get("token");
+        assertThat(managerToken).isNotEqualTo(ownerToken);
+        ResponseEntity<List> people = restTemplate.exchange(url("/api/v1/clients/" + clientId + "/portal-people"),
+                HttpMethod.GET, new HttpEntity<>(headers), List.class);
+        assertThat(people.getBody()).hasSize(2);
+
+        // The manager sees the plan, but not payments, and can't approve.
+        Map<String, Object> managerView = get(new HttpHeaders(), "/api/v1/portal/" + managerToken + "?month=" + month);
+        assertThat(managerView.get("viewerName")).isEqualTo("Ігор");
+        assertThat(managerView.get("financeEnabled")).isEqualTo(false);
+        assertThat(managerView.get("canApprove")).isEqualTo(false);
+        assertThat((List<Object>) managerView.get("posts")).hasSize(1);
+        assertThat(restTemplate.exchange(url("/api/v1/portal/" + managerToken + "/posts/" + postId + "/decision"),
+                HttpMethod.POST, new HttpEntity<>(Map.of("decision", "APPROVE")), String.class).getStatusCode())
+                .isEqualTo(HttpStatus.FORBIDDEN);
+
+        // The manager's request and the owner's approval each say who gave them.
+        ResponseEntity<Map> request = restTemplate.exchange(url("/api/v1/portal/" + managerToken + "/requests"),
+                HttpMethod.POST, new HttpEntity<>(Map.of("title", "Сторіс про Новий рік", "urgent", false)), Map.class);
+        assertThat(request.getBody().get("requestedBy")).isEqualTo("Ігор, менеджер");
+        Map<String, Object> approved = post(new HttpHeaders(),
+                "/api/v1/portal/" + ownerToken + "/posts/" + postId + "/decision", Map.of("decision", "APPROVE"));
+        assertThat(approved.get("clientDecidedBy")).isEqualTo("Олена, власник");
+
+        // The agency gives the manager approvals, then switches the manager off alone.
+        String managerId = (String) manager.get("id");
+        ResponseEntity<Map> changed = restTemplate.exchange(
+                url("/api/v1/clients/" + clientId + "/portal-people/" + managerId), HttpMethod.PUT,
+                new HttpEntity<>(Map.of("name", "Ігор", "role", "MANAGER", "canApprove", true, "seeAds", true,
+                        "seePayments", false, "canRequest", true), headers), Map.class);
+        assertThat(changed.getBody().get("canApprove")).isEqualTo(true);
+        restTemplate.exchange(url("/api/v1/clients/" + clientId + "/portal-people/" + managerId), HttpMethod.DELETE,
+                new HttpEntity<>(headers), Void.class);
+        assertThat(restTemplate.getForEntity(url("/api/v1/portal/" + managerToken), String.class).getStatusCode())
+                .isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(restTemplate.getForEntity(url("/api/v1/portal/" + ownerToken), String.class).getStatusCode())
+                .isEqualTo(HttpStatus.OK);
     }
 
     /**
@@ -174,7 +247,7 @@ class ClientPortalIntegrationTest {
         String clientId = (String) post(headers, "/api/v1/clients", Map.of(
                 "name", "Ресторан Віче", "status", "ACTIVE", "contactName", "Олена",
                 "contactPhone", "+380000000000", "contactEmail", "viche@example.com")).get("id");
-        String token = (String) post(headers, "/api/v1/clients/" + clientId + "/portal-link", Map.of()).get("token");
+        String token = (String) post(headers, "/api/v1/clients/" + clientId + "/portal-people", Map.of("role", "OWNER", "canApprove", true, "seeAds", true, "seePayments", true, "canRequest", true)).get("token");
 
         // An empty request is refused; a real one lands as NEW.
         ResponseEntity<String> empty = restTemplate.exchange(url("/api/v1/portal/" + token + "/requests"),

@@ -110,7 +110,7 @@ class PostMediaIntegrationTest {
                 url("/api/v1/content-plan/posts/" + postId + "/media/" + mediaId + "/content"), String.class)
                 .getStatusCode().is4xxClientError()).isTrue();
 
-        String token = (String) post(headers, "/api/v1/clients/" + clientId + "/portal-link", Map.of()).get("token");
+        String token = (String) post(headers, "/api/v1/clients/" + clientId + "/portal-people", Map.of("role", "OWNER", "canApprove", true, "seeAds", true, "seePayments", true, "canRequest", true)).get("token");
         // A draft and its files stay the team's.
         assertThat(restTemplate.getForEntity(url("/api/v1/portal/" + token + "/media/" + mediaId), String.class)
                 .getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);

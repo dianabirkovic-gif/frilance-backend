@@ -92,7 +92,9 @@ public class ClientRequestNotifier {
     String messageFor(ClientRequestEvent event) {
         StringBuilder text = new StringBuilder();
         text.append(event.urgent() ? "🔥 Терміновий запит" : "📩 Новий запит")
-                .append(" від клієнта «").append(event.clientName()).append("»:\n\n«")
+                .append(" від клієнта «").append(event.clientName()).append("»")
+                .append(event.by() == null || event.by().isBlank() ? "" : " (" + event.by() + ")")
+                .append(":\n\n«")
                 .append(event.title()).append('»');
         if (event.details() != null && !event.details().isBlank()) {
             String details = event.details().trim();

@@ -265,6 +265,7 @@ public class ContentPlanService {
                 post.getClientDecision() != null ? post.getClientDecision().name() : null,
                 post.getClientComment(),
                 post.getClientDecidedAt(),
+                post.getClientDecidedBy(),
                 post.getMedia().stream().map(ContentPlanService::toMediaDto).toList());
     }
 
