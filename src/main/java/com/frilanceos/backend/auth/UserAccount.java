@@ -134,6 +134,10 @@ public class UserAccount {
     @Column(name = "tg_event_reminders", nullable = false)
     private boolean tgEventReminders = true;
 
+    /** «Перші кроки» on the home screen was closed. */
+    @Column(name = "first_steps_hidden", nullable = false)
+    private boolean firstStepsHidden;
+
     /** «Перевірка в агенції» before the client sees content. Agency owner's row only; on by default. */
     @Column(name = "content_check", nullable = false)
     private boolean contentCheck = true;
@@ -281,6 +285,14 @@ public class UserAccount {
 
     public void awaitTelegramFeedback(Instant until) {
         this.telegramFeedbackUntil = until;
+    }
+
+    public boolean isFirstStepsHidden() {
+        return firstStepsHidden;
+    }
+
+    public void hideFirstSteps() {
+        this.firstStepsHidden = true;
     }
 
     public boolean isContentCheck() {

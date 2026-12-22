@@ -14,4 +14,6 @@ public interface ClientPortalLinkRepository extends JpaRepository<ClientPortalLi
     Optional<ClientPortalLink> findByOwnerIdAndClientIdAndId(UUID ownerId, UUID clientId, UUID id);
 
     long countByOwnerIdAndClientId(UUID ownerId, UUID clientId);
+
+    long countByOwnerId(UUID ownerId);
 }

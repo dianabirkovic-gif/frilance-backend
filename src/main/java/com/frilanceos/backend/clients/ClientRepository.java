@@ -20,4 +20,6 @@ public interface ClientRepository extends JpaRepository<Client, UUID> {
 
     /** The tenant's clients narrowed to a set of ids — see ClientVisibility. */
     List<Client> findByOwnerIdAndIdIn(UUID ownerId, Collection<UUID> ids);
+
+    long countByOwnerId(UUID ownerId);
 }

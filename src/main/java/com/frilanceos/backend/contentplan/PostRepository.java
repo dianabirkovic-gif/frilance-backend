@@ -36,4 +36,6 @@ public interface PostRepository extends JpaRepository<Post, UUID> {
     List<Post> findByOwnerIdAndClientIdInAndStatusOrderByScheduledDateAscTitleAsc(UUID ownerId,
                                                                                java.util.Collection<UUID> clientIds,
                                                                                PostStatus status);
+
+    long countByOwnerId(UUID ownerId);
 }
