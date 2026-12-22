@@ -31,4 +31,9 @@ public interface PostRepository extends JpaRepository<Post, UUID> {
      * this — without it the posts would outlive their client as orphans.
      */
     void deleteByOwnerIdAndClientId(UUID ownerId, UUID clientId);
+
+    /** Content waiting in «Перевірка в агенції» for these clients, any date. */
+    List<Post> findByOwnerIdAndClientIdInAndStatusOrderByScheduledDateAscTitleAsc(UUID ownerId,
+                                                                               java.util.Collection<UUID> clientIds,
+                                                                               PostStatus status);
 }

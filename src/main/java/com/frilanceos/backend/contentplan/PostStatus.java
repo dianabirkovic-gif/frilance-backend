@@ -13,6 +13,9 @@ package com.frilanceos.backend.contentplan;
  */
 public enum PostStatus {
     DRAFT,
+    /** «Перевірка в агенції»: the owner or a project manager looks first. Agencies only; the client doesn't see it. */
+    CHECK,
+    /** «На погодженні клієнта»: in the client's cabinet. */
     REVIEW,
     READY,
     PUBLISHED

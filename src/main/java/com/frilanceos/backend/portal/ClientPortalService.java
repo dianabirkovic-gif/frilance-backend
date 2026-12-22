@@ -192,6 +192,7 @@ public class ClientPortalService {
         String name = request.name() == null || request.name().isBlank() ? null : request.name().strip();
         link.describe(name, request.role(), request.canApprove(), request.seeAds(), request.seePayments(),
                 request.canRequest());
+        link.setApproveTypes(request.approveTypes());
     }
 
     /** "Олена, адміністратор", "адміністратор" or "Олена": how the team sees who answered. */
@@ -237,7 +238,7 @@ public class ClientPortalService {
                                 visiblePosts.stream().map(Post::getId).toList()).stream()
                         .collect(Collectors.groupingBy(PostClientDecision::getPostId));
         List<PortalPostDto> posts = visiblePosts.stream()
-                .map(post -> toPortalPost(post, answers.getOrDefault(post.getId(), List.of())))
+                .map(post -> toPortalPost(post, answers.getOrDefault(post.getId(), List.of()), link))
                 .toList();
 
         List<PortalCampaignDto> campaigns = targetEnabled ? campaignsFor(tenantId, client, from, to) : List.of();
@@ -305,14 +306,14 @@ public class ClientPortalService {
         if (accessService.disabledSectionsOf(link.getOwnerId()).contains(AppSection.CONTENT)) {
             throw ApiException.notFound("Post not found");
         }
-        if (!link.canApprove()) {
-            throw ApiException.forbidden("This link can't approve posts").withCode("PORTAL_NO_APPROVAL");
-        }
         Post post = postRepository.findById(postId)
                 .filter(candidate -> candidate.getOwnerId().equals(link.getOwnerId())
                         && candidate.getClientId().equals(client.getId())
                         && VISIBLE_STATUSES.contains(candidate.getStatus()))
                 .orElseThrow(() -> ApiException.notFound("Post not found"));
+        if (!link.canApprove(post.getType())) {
+            throw ApiException.forbidden("This link can't approve this post").withCode("PORTAL_NO_APPROVAL");
+        }
         if (post.getStatus() != PostStatus.REVIEW) {
             throw ApiException.conflict("This post is not waiting for approval")
                     .withCode("POST_NOT_IN_REVIEW");
@@ -331,7 +332,7 @@ public class ClientPortalService {
                 post.getId(), post.getTitle(), post.getScheduledDate(), post.getAuthorId(), approve,
                 approve ? null : request.comment(), who));
         return toPortalPost(post, decisionRepository.findByOwnerIdAndPostIdOrderByDecidedAtAsc(link.getOwnerId(),
-                post.getId()));
+                post.getId()), link);
     }
 
     private List<PortalCampaignDto> campaignsFor(UUID tenantId, Client client, LocalDate from, LocalDate to) {
@@ -387,7 +388,7 @@ public class ClientPortalService {
                 .orElse(null);
     }
 
-    private static PortalPostDto toPortalPost(Post post, List<PostClientDecision> answers) {
+    private static PortalPostDto toPortalPost(Post post, List<PostClientDecision> answers, ClientPortalLink link) {
         return new PortalPostDto(
                 post.getId().toString(),
                 post.getScheduledDate(),
@@ -403,7 +404,8 @@ public class ClientPortalService {
                         .map(media -> new PortalMediaDto(media.getId().toString(), media.getKind().name(),
                                 media.getOriginalName()))
                         .toList(),
-                answers.stream().map(ClientPortalService::toDecisionDto).toList());
+                answers.stream().map(ClientPortalService::toDecisionDto).toList(),
+                link.canApprove(post.getType()));
     }
 
     public static PortalDecisionDto toDecisionDto(PostClientDecision answer) {
@@ -437,7 +439,7 @@ public class ClientPortalService {
     private static PortalPersonDto toPersonDto(ClientPortalLink link) {
         return new PortalPersonDto(link.getId().toString(), link.getPersonName(), link.getPersonRole().name(),
                 link.getToken(), link.getCreatedAt(), link.canApprove(), link.seesAds(), link.seesPayments(),
-                link.canRequest());
+                link.canRequest(), link.getApproveTypes().stream().map(Enum::name).toList());
     }
 
     private static String newToken() {

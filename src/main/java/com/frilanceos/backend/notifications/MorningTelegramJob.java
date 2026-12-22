@@ -198,6 +198,7 @@ public class MorningTelegramJob {
         List<TodayItemDto> events = new ArrayList<>();
         List<TodayItemDto> publications = new ArrayList<>();
         List<TodayItemDto> approvals = new ArrayList<>();
+        List<TodayItemDto> checks = new ArrayList<>();
         List<TodayItemDto> requests = new ArrayList<>();
         List<TodayItemDto> adTasks = new ArrayList<>();
         for (TodayItemDto item : items) {
@@ -214,6 +215,7 @@ public class MorningTelegramJob {
                     }
                 }
                 case "APPROVAL" -> approvals.add(item);
+                case "CHECK" -> checks.add(item);
                 case "CLIENT_REQUEST" -> requests.add(item);
                 case "TARGET_TASK" -> {
                     if (now) {
@@ -224,8 +226,8 @@ public class MorningTelegramJob {
                 }
             }
         }
-        if (events.isEmpty() && publications.isEmpty() && approvals.isEmpty() && requests.isEmpty()
-                && adTasks.isEmpty()) {
+        if (events.isEmpty() && publications.isEmpty() && approvals.isEmpty() && checks.isEmpty()
+                && requests.isEmpty() && adTasks.isEmpty()) {
             return null;
         }
         String weekday = today.getDayOfWeek().getDisplayName(TextStyle.FULL, UK);
@@ -236,6 +238,7 @@ public class MorningTelegramJob {
                 + quoted(item.title()) + clientSuffix(item));
         section(text, "Публікації", publications, item -> clientPrefix(item) + quoted(item.title())
                 + ("OVERDUE".equals(item.when()) ? " (мала вийти " + SHORT_DATE.format(item.date()) + ")" : ""));
+        section(text, "На перевірку в агенції", checks, item -> clientPrefix(item) + quoted(item.title()));
         section(text, "Чекають погодження клієнта", approvals, item -> clientPrefix(item) + quoted(item.title())
                 + " (" + publishWhen(item, today) + ")");
         section(text, "Запити клієнтів", requests, item -> ("URGENT".equals(item.detail()) ? "🔥 " : "")

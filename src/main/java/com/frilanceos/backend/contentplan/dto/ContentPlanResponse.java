@@ -28,8 +28,13 @@ public final class ContentPlanResponse {
             List<ContentPlanClientDto> clients,
             int totalPosts,
             int publishedPosts,
-            List<PostDto> posts
+            List<PostDto> posts,
+            /** «Перевірка в агенції»: is it on, and which formats this person may check. */
+            AgencyCheckDto agencyCheck
     ) {
+    }
+
+    public record AgencyCheckDto(boolean enabled, List<String> canCheck) {
     }
 
     /**

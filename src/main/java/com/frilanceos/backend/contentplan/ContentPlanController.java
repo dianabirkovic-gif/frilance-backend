@@ -73,4 +73,16 @@ public class ContentPlanController {
         contentPlanService.deletePost(currentUser, id);
         return ResponseEntity.noContent().build();
     }
+
+    @PostMapping("/posts/{id}/check")
+    public ResponseEntity<PostDto> check(@AuthenticationPrincipal SecurityUser currentUser, @PathVariable UUID id,
+                                         @RequestBody ContentPlanService.CheckRequest request) {
+        return ResponseEntity.ok(contentPlanService.check(currentUser, id, request));
+    }
+
+    @GetMapping("/posts/{id}/checks")
+    public ResponseEntity<java.util.List<ContentPlanService.CheckDto>> checks(
+            @AuthenticationPrincipal SecurityUser currentUser, @PathVariable UUID id) {
+        return ResponseEntity.ok(contentPlanService.checks(currentUser, id));
+    }
 }

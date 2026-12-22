@@ -1,5 +1,6 @@
 package com.frilanceos.backend.portal;
 
+import com.frilanceos.backend.contentplan.PostType;
 import com.frilanceos.backend.clientwork.ClientWorkDtos.ClientRequestDto;
 import com.frilanceos.backend.targets.CampaignMetrics;
 import jakarta.validation.constraints.NotNull;
@@ -19,14 +20,16 @@ public final class PortalDtos {
      * One person on the client's side with their own cabinet link, as the agency sees them: the
      * token to build the address, and what this person may do in the cabinet.
      */
+    /** {@code approveTypes}: the formats this person approves; empty means every format. */
     public record PortalPersonDto(String id, String name, String role, String token, Instant createdAt,
-                                  boolean canApprove, boolean seeAds, boolean seePayments, boolean canRequest) {
+                                  boolean canApprove, boolean seeAds, boolean seePayments, boolean canRequest,
+                                  List<String> approveTypes) {
     }
 
     /** Add a person or change what they may do. The content plan is always visible. */
     public record PortalPersonRequest(@Size(max = 120) String name, @NotNull PortalRole role,
                                       boolean canApprove, boolean seeAds, boolean seePayments,
-                                      boolean canRequest) {
+                                      boolean canRequest, List<PostType> approveTypes) {
     }
 
     /**
@@ -93,7 +96,9 @@ public final class PortalDtos {
             /** Pictures and videos, in carousel order; bytes at {@code /api/v1/portal/{token}/media/{id}}. */
             List<PortalMediaDto> media,
             /** Every answer from the cabinet on this post, oldest first: who approved, who asked for changes. */
-            List<PortalDecisionDto> decisions
+            List<PortalDecisionDto> decisions,
+            /** May the person on this link approve this post (their approval right and its format)? */
+            boolean canApprove
     ) {
     }
 

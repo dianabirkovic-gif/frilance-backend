@@ -11,6 +11,7 @@ import com.frilanceos.backend.common.exception.ApiException;
 import com.frilanceos.backend.common.security.SecurityUser;
 import com.frilanceos.backend.common.storage.FileStorage;
 import com.frilanceos.backend.common.tenant.TenantContext;
+import com.frilanceos.backend.contentplan.dto.ContentPlanResponse.AgencyCheckDto;
 import com.frilanceos.backend.contentplan.dto.ContentPlanResponse.ContentPlanClientDto;
 import com.frilanceos.backend.contentplan.dto.ContentPlanResponse.ContentPlanDto;
 import com.frilanceos.backend.contentplan.dto.ContentPlanResponse.PostDto;
@@ -26,6 +27,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -59,9 +61,17 @@ public class ContentPlanService {
     private final UserAccountRepository userAccountRepository;
     private final FileStorage fileStorage;
 
+    private final AgencyCheckService agencyCheck;
+    private final PostAgencyCheckRepository checkRepository;
+    private final ApplicationEventPublisher events;
+
     public ContentPlanService(PostRepository postRepository, ClientVisibility clientVisibility,
                                AccessService accessService, UserAccountRepository userAccountRepository,
-                               FileStorage fileStorage) {
+                               FileStorage fileStorage, AgencyCheckService agencyCheck,
+                               PostAgencyCheckRepository checkRepository, ApplicationEventPublisher events) {
+        this.agencyCheck = agencyCheck;
+        this.checkRepository = checkRepository;
+        this.events = events;
         this.fileStorage = fileStorage;
         this.postRepository = postRepository;
         this.clientVisibility = clientVisibility;
@@ -107,7 +117,9 @@ public class ContentPlanService {
                         .toList(),
                 posts.size(),
                 (int) published,
-                posts.stream().map(ContentPlanService::toDto).toList());
+                posts.stream().map(ContentPlanService::toDto).toList(),
+                new AgencyCheckDto(agencyCheck.isOn(currentUser.getTenantId()),
+                        agencyCheck.checkableTypes(currentUser).stream().map(Enum::name).toList()));
     }
 
     /**
@@ -130,6 +142,8 @@ public class ContentPlanService {
                     .withCode(COMPLETED_CLIENT_CODE);
         }
 
+        PostStatus status = request.status() != null ? request.status() : PostStatus.DRAFT;
+        guardStatus(currentUser, request.type(), PostStatus.DRAFT, status);
         Post post = new Post(
                 TenantContext.currentTenantId(),
                 client.getId(),
@@ -137,13 +151,14 @@ public class ContentPlanService {
                 request.type(),
                 request.title().trim(),
                 request.scheduledDate(),
-                request.status() != null ? request.status() : PostStatus.DRAFT,
+                status,
                 currentUser.getUserId(),
                 authorNameOf(currentUser),
                 PostNoteSanitizer.sanitize(request.note()));
         post.setPlatforms(request.platforms());
         post.setCaption(request.caption());
         postRepository.save(post);
+        announceIfSentForCheck(currentUser, post, PostStatus.DRAFT);
         return toDto(post);
     }
 
@@ -156,10 +171,13 @@ public class ContentPlanService {
         // out of their own reach in the same write.
         Client client = clientVisibility.findVisibleOrThrow(currentUser, request.clientId());
 
+        PostStatus before = post.getStatus();
+        guardStatus(currentUser, request.type(), before, request.status());
         post.update(client.getId(), client.getName(), request.type(), request.title().trim(),
                 request.scheduledDate(), request.status(), PostNoteSanitizer.sanitize(request.note()));
         post.setPlatforms(request.platforms());
         post.setCaption(request.caption());
+        announceIfSentForCheck(currentUser, post, before);
         return toDto(post);
     }
 
@@ -167,8 +185,88 @@ public class ContentPlanService {
     public PostDto updateStatus(SecurityUser currentUser, UUID postId, UpdatePostStatusRequest request) {
         accessService.requireEdit(currentUser, AppSection.CONTENT);
         Post post = findVisibleOrThrow(currentUser, postId);
+        PostStatus before = post.getStatus();
+        guardStatus(currentUser, post.getType(), before, request.status());
         post.updateStatus(request.status());
+        announceIfSentForCheck(currentUser, post, before);
         return toDto(post);
+    }
+
+    public record CheckRequest(String decision, String comment) {
+    }
+
+    public record CheckDto(String decision, String comment, String by, java.time.Instant at) {
+    }
+
+    /**
+     * «Перевірка в агенції»: the owner or a project manager who checks this format sends the
+     * content on to the client's cabinet, or returns it to the author with what to change.
+     */
+    @Transactional
+    public PostDto check(SecurityUser currentUser, UUID postId, CheckRequest request) {
+        accessService.requireEdit(currentUser, AppSection.CONTENT);
+        Post post = findVisibleOrThrow(currentUser, postId);
+        if (post.getStatus() != PostStatus.CHECK) {
+            throw ApiException.conflict("This post is not waiting for a check").withCode("NOT_IN_CHECK");
+        }
+        if (!agencyCheck.canCheck(currentUser, post.getType())) {
+            throw ApiException.forbidden("You don't check this format").withCode("NOT_A_CHECKER");
+        }
+        boolean approve = "APPROVE".equals(request.decision());
+        if (!approve && !"RETURN".equals(request.decision())) {
+            throw ApiException.badRequest("Approve or return");
+        }
+        String comment = request.comment() == null || request.comment().isBlank() ? null : request.comment().strip();
+        if (!approve && comment == null) {
+            throw ApiException.badRequest("Say what to change").withCode("COMMENT_REQUIRED");
+        }
+        if (comment != null && comment.length() > 2000) {
+            throw ApiException.badRequest("Comment is too long");
+        }
+        String checkerName = authorNameOf(currentUser);
+        post.updateStatus(approve ? PostStatus.REVIEW : PostStatus.DRAFT);
+        checkRepository.save(new PostAgencyCheck(post.getOwnerId(), post.getId(),
+                approve ? PostAgencyCheck.Decision.APPROVED : PostAgencyCheck.Decision.RETURNED, comment,
+                currentUser.getUserId(), checkerName, java.time.Instant.now()));
+        events.publishEvent(new ContentCheckEvents.Checked(post.getOwnerId(), post.getId(), post.getType(),
+                post.getTitle(), post.getClientName(), post.getAuthorId(), currentUser.getUserId(), checkerName,
+                approve, comment));
+        return toDto(post);
+    }
+
+    /** Every check of this post in the agency, oldest first. Team only. */
+    @Transactional(readOnly = true)
+    public List<CheckDto> checks(SecurityUser currentUser, UUID postId) {
+        accessService.requireView(currentUser, AppSection.CONTENT);
+        Post post = findVisibleOrThrow(currentUser, postId);
+        return checkRepository.findByOwnerIdAndPostIdOrderByCheckedAtAsc(post.getOwnerId(), post.getId()).stream()
+                .map(row -> new CheckDto(row.getDecision().name(), row.getComment(), row.getCheckedByName(),
+                        row.getCheckedAt()))
+                .toList();
+    }
+
+    /**
+     * With the agency check on, only a checker of that format may put content in front of the
+     * client; everyone sends it «На перевірку» instead. Without an agency there is no such step.
+     */
+    private void guardStatus(SecurityUser currentUser, PostType type, PostStatus from, PostStatus to) {
+        if (to == null || to == from) {
+            return;
+        }
+        boolean on = agencyCheck.isOn(currentUser.getTenantId());
+        if (to == PostStatus.CHECK && !on) {
+            throw ApiException.badRequest("This account has no check in the agency").withCode("CHECK_OFF");
+        }
+        if (to == PostStatus.REVIEW && on && !agencyCheck.canCheck(currentUser, type)) {
+            throw ApiException.forbidden("Send it to the agency check first").withCode("CHECK_REQUIRED");
+        }
+    }
+
+    private void announceIfSentForCheck(SecurityUser currentUser, Post post, PostStatus before) {
+        if (post.getStatus() == PostStatus.CHECK && before != PostStatus.CHECK) {
+            events.publishEvent(new ContentCheckEvents.SentForCheck(post.getOwnerId(), post.getId(), post.getType(),
+                    post.getTitle(), post.getClientName(), currentUser.getUserId(), authorNameOf(currentUser)));
+        }
     }
 
     /**

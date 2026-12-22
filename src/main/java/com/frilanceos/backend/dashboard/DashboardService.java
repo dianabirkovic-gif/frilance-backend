@@ -1,5 +1,7 @@
 package com.frilanceos.backend.dashboard;
 
+import com.frilanceos.backend.contentplan.PostType;
+import com.frilanceos.backend.contentplan.AgencyCheckService;
 import com.frilanceos.backend.ledger.ManualEventService;
 import java.util.Objects;
 import com.frilanceos.backend.team.TeamMember;
@@ -93,6 +95,7 @@ public class DashboardService {
     private static final ZoneId KYIV = ZoneId.of("Europe/Kyiv");
     private final TargetTaskRepository targetTaskRepository;
     private final UserAccountRepository userAccountRepository;
+    private final AgencyCheckService agencyCheck;
 
     public DashboardService(ClientRepository clientRepository,
                              PostRepository postRepository,
@@ -104,7 +107,9 @@ public class DashboardService {
                              ClientVisibility clientVisibility,
                              TargetTaskRepository targetTaskRepository,
                              ClientWorkService clientWorkService,
-                             UserAccountRepository userAccountRepository) {
+                             UserAccountRepository userAccountRepository,
+                             AgencyCheckService agencyCheck) {
+        this.agencyCheck = agencyCheck;
         this.clientWorkService = clientWorkService;
         this.userAccountRepository = userAccountRepository;
         this.clientRepository = clientRepository;
@@ -176,7 +181,7 @@ public class DashboardService {
     private static final int OVERDUE_LOOKBACK_DAYS = 30;
     private static final List<String> WHEN_ORDER = List.of("OVERDUE", "TODAY", "TOMORROW");
     private static final List<String> KIND_ORDER =
-            List.of("CLIENT_REQUEST", "EVENT", "PAYMENT", "APPROVAL", "PUBLICATION", "TARGET_TASK");
+            List.of("CLIENT_REQUEST", "EVENT", "PAYMENT", "CHECK", "APPROVAL", "PUBLICATION", "TARGET_TASK");
 
     /**
      * The «На сьогодні» block: overdue first, then today, then tomorrow.
@@ -200,7 +205,7 @@ public class DashboardService {
                     .findByOwnerIdAndClientIdInAndScheduledDateBetweenOrderByScheduledDateAscTitleAsc(
                             tenantId, visibleClientIds, today.minusDays(OVERDUE_LOOKBACK_DAYS), tomorrow)
                     .stream()
-                    .filter(post -> post.getStatus() != PostStatus.PUBLISHED)
+                    .filter(post -> post.getStatus() != PostStatus.PUBLISHED && post.getStatus() != PostStatus.CHECK)
                     .forEach(post -> items.add(new TodayItemDto(
                             post.getStatus() == PostStatus.REVIEW ? "APPROVAL" : "PUBLICATION",
                             whenOf(post.getScheduledDate(), today),
@@ -212,6 +217,27 @@ public class DashboardService {
                             null,
                             null,
                             post.getPlatforms().stream().map(Enum::name).toList())));
+        }
+
+        // «Перевірка в агенції»: content waiting for this person's check, whatever its date.
+        if (content && !visibleClientIds.isEmpty()) {
+            Set<PostType> checkable = agencyCheck.checkableTypes(currentUser);
+            if (!checkable.isEmpty()) {
+                postRepository.findByOwnerIdAndClientIdInAndStatusOrderByScheduledDateAscTitleAsc(
+                                tenantId, visibleClientIds, PostStatus.CHECK).stream()
+                        .filter(post -> checkable.contains(post.getType()))
+                        .forEach(post -> items.add(new TodayItemDto(
+                                "CHECK",
+                                "TODAY",
+                                post.getScheduledDate(),
+                                post.getTitle(),
+                                post.getClientId().toString(),
+                                post.getClientName(),
+                                post.getType().name(),
+                                null,
+                                null,
+                                post.getPlatforms().stream().map(Enum::name).toList())));
+            }
         }
 
         if (target && !visibleClientIds.isEmpty()) {

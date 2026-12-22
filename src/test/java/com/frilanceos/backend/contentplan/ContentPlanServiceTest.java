@@ -58,6 +58,12 @@ class ContentPlanServiceTest {
     private UserAccountRepository userAccountRepository;
     @Mock
     private com.frilanceos.backend.common.storage.FileStorage fileStorage;
+    @Mock
+    private AgencyCheckService agencyCheck;
+    @Mock
+    private PostAgencyCheckRepository checkRepository;
+    @Mock
+    private org.springframework.context.ApplicationEventPublisher events;
 
     private ContentPlanService contentPlanService;
 
@@ -68,7 +74,7 @@ class ContentPlanServiceTest {
     void setUp() {
         contentPlanService = new ContentPlanService(postRepository,
                 new ClientVisibility(clientRepository, clientAssigneeRepository), accessService,
-                userAccountRepository, fileStorage);
+                userAccountRepository, fileStorage, agencyCheck, checkRepository, events);
         TenantContext.set(tenantId, tenantId);
     }
 

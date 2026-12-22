@@ -1,13 +1,18 @@
 package com.frilanceos.backend.portal;
 
 import com.frilanceos.backend.common.tenant.TenantScopedEntity;
+import com.frilanceos.backend.contentplan.PostType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
 import java.time.Instant;
+import java.util.Collection;
+import java.util.EnumSet;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * One person's private link to a client's cabinet. A client can have several
@@ -42,6 +47,10 @@ public class ClientPortalLink extends TenantScopedEntity {
 
     @Column(name = "can_approve", nullable = false)
     private boolean canApprove = true;
+
+    /** Comma-separated {@code PostType} names this person approves; null means every format. */
+    @Column(name = "approve_types", length = 200)
+    private String approveTypes;
 
     @Column(name = "see_ads", nullable = false)
     private boolean seeAds = true;
@@ -96,6 +105,33 @@ public class ClientPortalLink extends TenantScopedEntity {
 
     public boolean canRequest() {
         return canRequest;
+    }
+
+    /** The formats this person approves; empty means every format. */
+    public Set<PostType> getApproveTypes() {
+        Set<PostType> types =
+                EnumSet.noneOf(PostType.class);
+        if (approveTypes != null) {
+            for (String name : approveTypes.split(",")) {
+                if (!name.isBlank()) {
+                    types.add(PostType.valueOf(name.strip()));
+                }
+            }
+        }
+        return types;
+    }
+
+    /** May this person approve a post of this format? */
+    public boolean canApprove(PostType type) {
+        Set<PostType> types = getApproveTypes();
+        return canApprove && (types.isEmpty() || types.contains(type));
+    }
+
+    public void setApproveTypes(Collection<PostType> types) {
+        this.approveTypes = types == null || types.isEmpty()
+                || types.size() == PostType.values().length
+                ? null
+                : types.stream().map(Enum::name).sorted().collect(Collectors.joining(","));
     }
 
     public void describe(String name, PortalRole role, boolean approve, boolean ads, boolean payments,
