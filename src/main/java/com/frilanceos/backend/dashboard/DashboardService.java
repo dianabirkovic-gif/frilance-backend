@@ -157,7 +157,19 @@ public class DashboardService {
                         : buildPersonalPaySummary(currentUser, tenantId, today),
                 canViewTeam ? buildTeamWorkload(tenantId) : List.of(),
                 buildEventLedger(currentUser, tenantId, canViewAgencyFinance),
-                buildToday(currentUser, access, tenantId, today, canViewAgencyFinance));
+                buildToday(currentUser, access, tenantId, today, canViewAgencyFinance, TODAY_LIMIT));
+    }
+
+    /**
+     * The same «На сьогодні» list for one person, for the 9:00 plan in Telegram. The caller binds
+     * {@link TenantContext} to that person's tenant first: the client scoping reads it.
+     */
+    @Transactional(readOnly = true)
+    public List<TodayItemDto> todayFor(SecurityUser person, LocalDate today) {
+        MemberAccess access = accessService.accessFor(person);
+        boolean canViewAgencyFinance = RoleAccessPolicy.forRole(person.getRole()).ownsTenant()
+                && access.canView(AppSection.FINANCE);
+        return buildToday(person, access, person.getTenantId(), today, canViewAgencyFinance, Integer.MAX_VALUE);
     }
 
     private static final int TODAY_LIMIT = 20;
@@ -173,7 +185,7 @@ public class DashboardService {
      * only the owner sees who owes the agency money.
      */
     private List<TodayItemDto> buildToday(SecurityUser currentUser, MemberAccess access, UUID tenantId,
-                                          LocalDate today, boolean canViewAgencyFinance) {
+                                          LocalDate today, boolean canViewAgencyFinance, int limit) {
         LocalDate tomorrow = today.plusDays(1);
         List<TodayItemDto> items = new ArrayList<>();
 
@@ -297,7 +309,7 @@ public class DashboardService {
                         .thenComparing(item -> item.time() == null ? "" : item.time())
                         .thenComparing(TodayItemDto::date)
                         .thenComparing(item -> item.title() == null ? "" : item.title()))
-                .limit(TODAY_LIMIT)
+                .limit(limit)
                 .toList();
     }
 

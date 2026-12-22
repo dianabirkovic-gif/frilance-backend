@@ -37,14 +37,14 @@ public class TelegramService {
     static final Duration FEEDBACK_WINDOW = Duration.ofMinutes(30);
     private static final SecureRandom RANDOM = new SecureRandom();
 
-    static final String CONNECTED_TEXT = "Готово! Telegram підключено до Vedy. Сюди приходитимуть повідомлення,"
-            + " коли клієнт погодить пост або попросить правки.\n\nЩоб вимкнути, надішли /stop"
-            + " або натисни «Відключити» в Налаштуваннях на сайті.";
+    static final String CONNECTED_TEXT = "Готово! Telegram підключено до Vedy. Сюди приходитимуть відповіді"
+            + " клієнтів і їхні запити, план на день о 9:00 і нагадування за годину до подій."
+            + "\n\nЩо саме надсилати, можна вибрати в Налаштуваннях на сайті. Щоб вимкнути все, надішли /stop.";
     static final String EXPIRED_TEXT = "Це посилання вже не діє. Відкрий Налаштування у Vedy"
             + " і натисни «Підключити Telegram» ще раз.";
     static final String HELLO_TEXT = "Це бот Vedy. Щоб отримувати сповіщення й залишити відгук,"
             + " відкрий Налаштування на сайті й натисни «Підключити Telegram».";
-    static final String HELLO_CONNECTED_TEXT = "Telegram підключено, сюди приходять сповіщення про відповіді клієнтів."
+    static final String HELLO_CONNECTED_TEXT = "Telegram підключено, сюди приходять сповіщення з Vedy."
             + "\n\n/feedback — залишити відгук про Vedy\n/stop — вимкнути сповіщення";
     static final String FEEDBACK_ASK_TEXT = "Напиши відгук одним повідомленням: що подобається, що заважає, чого бракує."
             + " Підійде будь-який чесний відгук, і похвала, і критика.";
@@ -56,8 +56,18 @@ public class TelegramService {
     static final String FEEDBACK_LIMIT_TEXT = "Сьогодні відгуків уже забагато. Спробуй, будь ласка, завтра.";
     static final String STOPPED_TEXT = "Сповіщення вимкнено. Увімкнути знову можна в Налаштуваннях на сайті.";
 
-    /** {@code botUrl}: the bot's t.me page, for the review hint on «Тариф»; null until the bot is set up. */
-    public record TelegramStatus(boolean available, boolean connected, String botUrl) {
+    /**
+     * {@code botUrl}: the bot's t.me page, for the review hint on «Тариф»; null until the bot is set up.
+     * The three switches are which Telegram messages this person gets besides the clients' answers:
+     * the 9:00 plan of the day, the reminder an hour before an event, and — the owner only, null for
+     * everyone else — the 9:00 notice about client payments.
+     */
+    public record TelegramStatus(boolean available, boolean connected, String botUrl, boolean morningPlan,
+                                 boolean eventReminders, Boolean payments) {
+    }
+
+    /** What «Сповіщення в Telegram» saves; {@code payments} is ignored for anyone but the owner. */
+    public record TelegramNotices(boolean morningPlan, boolean eventReminders, Boolean payments) {
     }
 
     public record TelegramLink(String url) {
@@ -78,8 +88,26 @@ public class TelegramService {
 
     @Transactional(readOnly = true)
     public TelegramStatus status(SecurityUser currentUser) {
+        return statusOf(accountOf(currentUser));
+    }
+
+    @Transactional
+    public TelegramStatus updateNotices(SecurityUser currentUser, TelegramNotices request) {
         UserAccount account = accountOf(currentUser);
-        return new TelegramStatus(available(), account.getTelegramChatId() != null, botUrl());
+        boolean payments = ownsAccount(account) && request.payments() != null
+                ? request.payments() : account.isTgPayments();
+        account.updateTelegramNotices(request.morningPlan(), request.eventReminders(), payments);
+        return statusOf(account);
+    }
+
+    private TelegramStatus statusOf(UserAccount account) {
+        return new TelegramStatus(available(), account.getTelegramChatId() != null, botUrl(),
+                account.isTgMorningPlan(), account.isTgEventReminders(),
+                ownsAccount(account) ? account.isTgPayments() : null);
+    }
+
+    private static boolean ownsAccount(UserAccount account) {
+        return account.getId().equals(account.tenantId());
     }
 
     @Transactional
@@ -99,7 +127,7 @@ public class TelegramService {
     public TelegramStatus disconnect(SecurityUser currentUser) {
         UserAccount account = accountOf(currentUser);
         account.disconnectTelegram();
-        return new TelegramStatus(available(), false, botUrl());
+        return statusOf(account);
     }
 
     /**

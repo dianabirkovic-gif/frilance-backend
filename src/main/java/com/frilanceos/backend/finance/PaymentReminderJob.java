@@ -71,7 +71,7 @@ public class PaymentReminderJob {
     }
 
     /** The days whose invoices go into today's mail: due today, due yesterday, and every week after. */
-    static List<LocalDate> reminderDueDates(LocalDate today) {
+    public static List<LocalDate> reminderDueDates(LocalDate today) {
         List<LocalDate> days = new ArrayList<>();
         days.add(today);
         days.add(today.minusDays(1));

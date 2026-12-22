@@ -16,4 +16,8 @@ public interface EventLogEntryRepository extends JpaRepository<EventLogEntry, UU
     /** Events added by hand that start in a window, for «На сьогодні». */
     List<EventLogEntry> findByOwnerIdAndTagAndOccurredAtBetweenOrderByOccurredAtAsc(UUID ownerId, EventTag tag,
                                                                                   Instant from, Instant to);
+
+    /** Events added by hand that start in this window and got no reminder yet, across all tenants. */
+    List<EventLogEntry> findByTagAndRemindedAtIsNullAndOccurredAtBetweenOrderByOccurredAtAsc(EventTag tag,
+                                                                                         Instant from, Instant to);
 }

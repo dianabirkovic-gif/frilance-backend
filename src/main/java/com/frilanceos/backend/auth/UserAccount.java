@@ -126,6 +126,18 @@ public class UserAccount {
     @Column(name = "telegram_feedback_until")
     private Instant telegramFeedbackUntil;
 
+    /** The 9:00 plan of the day in Telegram. */
+    @Column(name = "tg_morning_plan", nullable = false)
+    private boolean tgMorningPlan = true;
+
+    /** A Telegram reminder an hour before an event. */
+    @Column(name = "tg_event_reminders", nullable = false)
+    private boolean tgEventReminders = true;
+
+    /** The owner's 9:00 notice about client payments in Telegram. Owner's row only. */
+    @Column(name = "tg_payments", nullable = false)
+    private boolean tgPayments = true;
+
     protected UserAccount() {
     }
 
@@ -265,6 +277,24 @@ public class UserAccount {
 
     public void awaitTelegramFeedback(Instant until) {
         this.telegramFeedbackUntil = until;
+    }
+
+    public boolean isTgMorningPlan() {
+        return tgMorningPlan;
+    }
+
+    public boolean isTgEventReminders() {
+        return tgEventReminders;
+    }
+
+    public boolean isTgPayments() {
+        return tgPayments;
+    }
+
+    public void updateTelegramNotices(boolean morningPlan, boolean eventReminders, boolean payments) {
+        this.tgMorningPlan = morningPlan;
+        this.tgEventReminders = eventReminders;
+        this.tgPayments = payments;
     }
 
     public void disconnectTelegram() {

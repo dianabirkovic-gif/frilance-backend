@@ -60,6 +60,8 @@ class TelegramNotificationsIntegrationTest {
         registry.add("spring.datasource.password", postgres::getPassword);
         registry.add("app.public-url", () -> "https://app.example.test");
         registry.add("app.telegram.webhook-secret", () -> SECRET);
+        registry.add("app.telegram.morning-cron", () -> "-");
+        registry.add("app.telegram.event-reminder-cron", () -> "-");
         registry.add("app.feedback.notify-emails", () -> " Owner-" + RUN + "@Example.com ");
     }
 

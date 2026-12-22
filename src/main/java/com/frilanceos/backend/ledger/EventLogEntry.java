@@ -54,6 +54,10 @@ public class EventLogEntry extends TenantScopedEntity {
     @Column(name = "created_by")
     private UUID createdBy;
 
+    /** When the hour-before Telegram reminder went out; null until then (and for events the app writes). */
+    @Column(name = "reminded_at")
+    private Instant remindedAt;
+
     protected EventLogEntry() {
     }
 
@@ -113,5 +117,13 @@ public class EventLogEntry extends TenantScopedEntity {
 
     public UUID getCreatedBy() {
         return createdBy;
+    }
+
+    public Instant getRemindedAt() {
+        return remindedAt;
+    }
+
+    public void markReminded(Instant at) {
+        this.remindedAt = at;
     }
 }

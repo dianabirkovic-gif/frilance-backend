@@ -3,6 +3,7 @@ package com.frilanceos.backend.notifications;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.frilanceos.backend.common.security.SecurityUser;
 import com.frilanceos.backend.notifications.TelegramService.TelegramLink;
+import com.frilanceos.backend.notifications.TelegramService.TelegramNotices;
 import com.frilanceos.backend.notifications.TelegramService.TelegramStatus;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -12,6 +13,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
@@ -37,6 +39,12 @@ public class TelegramController {
     @PostMapping("/api/v1/me/telegram/link")
     public ResponseEntity<TelegramLink> link(@AuthenticationPrincipal SecurityUser currentUser) {
         return ResponseEntity.ok(telegramService.startLink(currentUser));
+    }
+
+    @PutMapping("/api/v1/me/telegram/notices")
+    public ResponseEntity<TelegramStatus> notices(@AuthenticationPrincipal SecurityUser currentUser,
+                                                  @RequestBody TelegramNotices request) {
+        return ResponseEntity.ok(telegramService.updateNotices(currentUser, request));
     }
 
     @DeleteMapping("/api/v1/me/telegram")

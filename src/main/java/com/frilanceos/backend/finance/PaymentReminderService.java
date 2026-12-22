@@ -186,7 +186,7 @@ public class PaymentReminderService {
         return body.toString();
     }
 
-    static String money(BigDecimal amount, String currency) {
+    public static String money(BigDecimal amount, String currency) {
         NumberFormat format = NumberFormat.getNumberInstance(UK);
         format.setMinimumFractionDigits(amount.stripTrailingZeros().scale() > 0 ? 2 : 0);
         format.setMaximumFractionDigits(2);

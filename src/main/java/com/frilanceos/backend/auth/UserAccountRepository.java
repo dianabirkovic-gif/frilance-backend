@@ -20,6 +20,9 @@ public interface UserAccountRepository extends JpaRepository<UserAccount, UUID> 
 
     List<UserAccount> findByTelegramChatId(Long telegramChatId);
 
+    /** Everyone who connected the bot, across all tenants: for the 9:00 notices. */
+    List<UserAccount> findByTelegramChatIdIsNotNull();
+
     Optional<UserAccount> findByEmail(String email);
 
     boolean existsByEmail(String email);
