@@ -222,6 +222,26 @@ class ClientPortalIntegrationTest {
                 new HttpEntity<>(Map.of("name", "Ігор", "role", "MANAGER", "canApprove", true, "seeAds", true,
                         "seePayments", false, "canRequest", true), headers), Map.class);
         assertThat(changed.getBody().get("canApprove")).isEqualTo(true);
+
+        // Back to the client for another look: now the manager asks for changes. Every answer is
+        // kept, with who gave it, for the cabinet and for the team.
+        restTemplate.exchange(url("/api/v1/content-plan/posts/" + postId + "/status"), HttpMethod.PATCH,
+                new HttpEntity<>(Map.of("status", "REVIEW"), headers), Map.class);
+        Map<String, Object> changes = post(new HttpHeaders(),
+                "/api/v1/portal/" + managerToken + "/posts/" + postId + "/decision",
+                Map.of("decision", "REQUEST_CHANGES", "comment", "Додайте ціну"));
+        assertThat(changes.get("clientDecidedBy")).isEqualTo("Ігор, менеджер");
+        List<Map<String, Object>> answers = (List<Map<String, Object>>) changes.get("decisions");
+        assertThat(answers).extracting(answer -> answer.get("by")).containsExactly("Олена, власник", "Ігор, менеджер");
+        assertThat(answers).extracting(answer -> answer.get("decision"))
+                .containsExactly("APPROVED", "CHANGES_REQUESTED");
+        assertThat(answers.get(1).get("comment")).isEqualTo("Додайте ціну");
+        ResponseEntity<List> teamView = restTemplate.exchange(
+                url("/api/v1/content-plan/posts/" + postId + "/client-decisions"), HttpMethod.GET,
+                new HttpEntity<>(headers), List.class);
+        assertThat((List<Map<String, Object>>) teamView.getBody()).extracting(answer -> answer.get("by"))
+                .containsExactly("Олена, власник", "Ігор, менеджер");
+
         restTemplate.exchange(url("/api/v1/clients/" + clientId + "/portal-people/" + managerId), HttpMethod.DELETE,
                 new HttpEntity<>(headers), Void.class);
         assertThat(restTemplate.getForEntity(url("/api/v1/portal/" + managerToken), String.class).getStatusCode())

@@ -91,8 +91,14 @@ public final class PortalDtos {
             /** Who on the client's side answered, when the cabinet knows. */
             String clientDecidedBy,
             /** Pictures and videos, in carousel order; bytes at {@code /api/v1/portal/{token}/media/{id}}. */
-            List<PortalMediaDto> media
+            List<PortalMediaDto> media,
+            /** Every answer from the cabinet on this post, oldest first: who approved, who asked for changes. */
+            List<PortalDecisionDto> decisions
     ) {
+    }
+
+    /** One answer: APPROVED or CHANGES_REQUESTED, the comment, who («Олена, власник»; null if unnamed), when. */
+    public record PortalDecisionDto(String decision, String comment, String by, Instant at) {
     }
 
     public record PortalMediaDto(String id, String kind, String name) {

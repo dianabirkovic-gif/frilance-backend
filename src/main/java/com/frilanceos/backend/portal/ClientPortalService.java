@@ -1,5 +1,8 @@
 package com.frilanceos.backend.portal;
 
+import com.frilanceos.backend.portal.PortalDtos.PortalDecisionDto;
+import com.frilanceos.backend.contentplan.PostClientDecisionRepository;
+import com.frilanceos.backend.contentplan.PostClientDecision;
 import com.frilanceos.backend.clientwork.ClientWorkDtos.ClientRequestDto;
 import com.frilanceos.backend.clientwork.ClientWorkDtos.NewClientRequest;
 import com.frilanceos.backend.clientwork.ClientWorkService;
@@ -84,6 +87,7 @@ public class ClientPortalService {
     private final ClientVisibility clientVisibility;
     private final AccessService accessService;
     private final PostRepository postRepository;
+    private final PostClientDecisionRepository decisionRepository;
     private final TargetCampaignRepository campaignRepository;
     private final TargetCampaignStatRepository statRepository;
     private final TargetCampaignResultRepository resultRepository;
@@ -106,7 +110,9 @@ public class ClientPortalService {
                                UserAccountRepository userAccountRepository,
                                PostMediaRepository postMediaRepository, PostMediaService postMediaService,
                                FinanceEntryRepository financeEntryRepository,
-                               ApplicationEventPublisher events, ClientWorkService clientWorkService) {
+                               ApplicationEventPublisher events, ClientWorkService clientWorkService,
+                               PostClientDecisionRepository decisionRepository) {
+        this.decisionRepository = decisionRepository;
         this.events = events;
         this.clientWorkService = clientWorkService;
         this.financeEntryRepository = financeEntryRepository;
@@ -220,13 +226,19 @@ public class ClientPortalService {
         boolean contentEnabled = !disabled.contains(AppSection.CONTENT);
         boolean targetEnabled = !disabled.contains(AppSection.TARGET) && link.seesAds();
 
-        List<PortalPostDto> posts = contentEnabled
+        List<Post> visiblePosts = contentEnabled
                 ? postRepository.findByOwnerIdAndClientIdInAndScheduledDateBetweenOrderByScheduledDateAscTitleAsc(
                                 tenantId, Set.of(client.getId()), from, to).stream()
                         .filter(post -> VISIBLE_STATUSES.contains(post.getStatus()))
-                        .map(ClientPortalService::toPortalPost)
                         .toList()
                 : List.of();
+        Map<UUID, List<PostClientDecision>> answers = visiblePosts.isEmpty() ? Map.of()
+                : decisionRepository.findByOwnerIdAndPostIdInOrderByDecidedAtAsc(tenantId,
+                                visiblePosts.stream().map(Post::getId).toList()).stream()
+                        .collect(Collectors.groupingBy(PostClientDecision::getPostId));
+        List<PortalPostDto> posts = visiblePosts.stream()
+                .map(post -> toPortalPost(post, answers.getOrDefault(post.getId(), List.of())))
+                .toList();
 
         List<PortalCampaignDto> campaigns = targetEnabled ? campaignsFor(tenantId, client, from, to) : List.of();
 
@@ -310,12 +322,16 @@ public class ClientPortalService {
             throw ApiException.badRequest("Say what to change").withCode("COMMENT_REQUIRED");
         }
         String who = who(link);
-        post.recordClientDecision(approve ? ClientDecision.APPROVED : ClientDecision.CHANGES_REQUESTED,
-                request.comment(), Instant.now(clock), who);
+        ClientDecision decision = approve ? ClientDecision.APPROVED : ClientDecision.CHANGES_REQUESTED;
+        Instant now = Instant.now(clock);
+        post.recordClientDecision(decision, request.comment(), now, who);
+        decisionRepository.save(new PostClientDecision(link.getOwnerId(), post.getId(), decision,
+                approve ? null : request.comment(), who, now));
         events.publishEvent(new ClientDecisionEvent(link.getOwnerId(), client.getId(), client.getName(),
                 post.getId(), post.getTitle(), post.getScheduledDate(), post.getAuthorId(), approve,
                 approve ? null : request.comment(), who));
-        return toPortalPost(post);
+        return toPortalPost(post, decisionRepository.findByOwnerIdAndPostIdOrderByDecidedAtAsc(link.getOwnerId(),
+                post.getId()));
     }
 
     private List<PortalCampaignDto> campaignsFor(UUID tenantId, Client client, LocalDate from, LocalDate to) {
@@ -371,7 +387,7 @@ public class ClientPortalService {
                 .orElse(null);
     }
 
-    private static PortalPostDto toPortalPost(Post post) {
+    private static PortalPostDto toPortalPost(Post post, List<PostClientDecision> answers) {
         return new PortalPostDto(
                 post.getId().toString(),
                 post.getScheduledDate(),
@@ -386,7 +402,13 @@ public class ClientPortalService {
                 post.getMedia().stream()
                         .map(media -> new PortalMediaDto(media.getId().toString(), media.getKind().name(),
                                 media.getOriginalName()))
-                        .toList());
+                        .toList(),
+                answers.stream().map(ClientPortalService::toDecisionDto).toList());
+    }
+
+    public static PortalDecisionDto toDecisionDto(PostClientDecision answer) {
+        return new PortalDecisionDto(answer.getDecision().name(), answer.getComment(), answer.getDecidedBy(),
+                answer.getDecidedAt());
     }
 
     /**
