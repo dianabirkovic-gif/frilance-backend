@@ -155,15 +155,18 @@ public class AuthService {
      */
     @Transactional
     public AuthResponse claimInvite(ClaimInviteRequest request) {
-        requireNotThrottled(request.email());
-        UserAccount user = findAccount(request.email());
+        // A code copied from a chat on a phone often brings a space or a line break with it.
+        String email = request.email().trim();
+        String token = request.token().strip();
+        requireNotThrottled(email);
+        UserAccount user = findAccount(email);
         boolean claimable = user != null && user.getStatus() == UserStatus.INVITED;
 
-        if (!verify(request.token(), claimable ? user.getInviteTokenHash() : null)) {
-            loginThrottle.recordFailure(request.email());
+        if (!verify(token, claimable ? user.getInviteTokenHash() : null)) {
+            loginThrottle.recordFailure(email);
             throw ApiException.badRequest("Invalid or already-used invite");
         }
-        loginThrottle.recordSuccess(request.email());
+        loginThrottle.recordSuccess(email);
 
         user.activate(passwordEncoder.encode(request.password()));
 

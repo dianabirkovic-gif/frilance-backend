@@ -22,6 +22,7 @@ import com.frilanceos.backend.team.dto.TeamMemberResponse;
 import com.frilanceos.backend.team.dto.UpdateMemberAccessRequest;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -104,7 +105,8 @@ public class TeamService {
         UUID tenantId = TenantContext.currentTenantId();
         String placeholderPasswordHash = passwordEncoder.encode(UUID.randomUUID().toString());
         String inviteToken = UUID.randomUUID().toString();
-        UserAccount user = new UserAccount(request.email(), placeholderPasswordHash, request.fullName(),
+        // Stored like a sign-up's (trimmed, lower-case), so the invitee's own typing of it matches.
+        UserAccount user = new UserAccount(request.email().trim().toLowerCase(Locale.ROOT), placeholderPasswordHash, request.fullName(),
                 request.role(), WorkMode.AGENCY, tenantId, UserStatus.INVITED, passwordEncoder.encode(inviteToken),
                 access);
         userAccountRepository.save(user);

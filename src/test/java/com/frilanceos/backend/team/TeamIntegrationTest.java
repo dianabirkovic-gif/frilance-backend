@@ -150,8 +150,9 @@ class TeamIntegrationTest {
                 String.class);
         assertThat(claimWithoutToken.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
 
+        // The code pasted from a chat with a space and a line break around it still works.
         ResponseEntity<AuthResponse> claimResponse = restTemplate.postForEntity(
-                url("/api/v1/auth/claim-invite"), new ClaimInviteRequest(email, token, "realpassword1"),
+                url("/api/v1/auth/claim-invite"), new ClaimInviteRequest(email, " " + token + "\n", "realpassword1"),
                 AuthResponse.class);
         assertThat(claimResponse.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(claimResponse.getBody().role()).isEqualTo(Role.PROJECT_MANAGER);
