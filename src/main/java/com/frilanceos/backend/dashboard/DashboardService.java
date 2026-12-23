@@ -162,19 +162,22 @@ public class DashboardService {
                         : buildPersonalPaySummary(currentUser, tenantId, today),
                 canViewTeam ? buildTeamWorkload(tenantId) : List.of(),
                 buildEventLedger(currentUser, tenantId, canViewAgencyFinance),
-                buildToday(currentUser, access, tenantId, today, canViewAgencyFinance, TODAY_LIMIT));
+                buildToday(currentUser, access, tenantId, today, canViewAgencyFinance, TODAY_LIMIT, null));
     }
 
     /**
-     * The same «На сьогодні» list for one person, for the 9:00 plan in Telegram. The caller binds
-     * {@link TenantContext} to that person's tenant first: the client scoping reads it.
+     * The same «На сьогодні» list for one person, for the 9:00 plan in Telegram, kept to the clients
+     * that person is on ({@code projectClients}, from {@code ProjectAudience}): someone who may open
+     * every client still hears only about their own. Events without a client count only for whoever
+     * added them. The caller binds {@link TenantContext} to that person's tenant first.
      */
     @Transactional(readOnly = true)
-    public List<TodayItemDto> todayFor(SecurityUser person, LocalDate today) {
+    public List<TodayItemDto> todayFor(SecurityUser person, LocalDate today, Set<UUID> projectClients) {
         MemberAccess access = accessService.accessFor(person);
         boolean canViewAgencyFinance = RoleAccessPolicy.forRole(person.getRole()).ownsTenant()
                 && access.canView(AppSection.FINANCE);
-        return buildToday(person, access, person.getTenantId(), today, canViewAgencyFinance, Integer.MAX_VALUE);
+        return buildToday(person, access, person.getTenantId(), today, canViewAgencyFinance, Integer.MAX_VALUE,
+                projectClients);
     }
 
     private static final int TODAY_LIMIT = 20;
@@ -190,14 +193,21 @@ public class DashboardService {
      * only the owner sees who owes the agency money.
      */
     private List<TodayItemDto> buildToday(SecurityUser currentUser, MemberAccess access, UUID tenantId,
-                                          LocalDate today, boolean canViewAgencyFinance, int limit) {
+                                          LocalDate today, boolean canViewAgencyFinance, int limit,
+                                          Set<UUID> projectClients) {
         LocalDate tomorrow = today.plusDays(1);
         List<TodayItemDto> items = new ArrayList<>();
+        // In the app: every client this person may open. In Telegram: only the ones they are on.
+        List<Client> scopedClients = projectClients == null
+                ? clientVisibility.visibleClients(currentUser)
+                : clientVisibility.visibleClients(currentUser).stream()
+                        .filter(client -> projectClients.contains(client.getId()))
+                        .toList();
 
         boolean content = access.canView(AppSection.CONTENT);
         boolean target = access.canView(AppSection.TARGET);
         Set<UUID> visibleClientIds = content || target
-                ? clientVisibility.visibleClients(currentUser).stream().map(Client::getId).collect(Collectors.toSet())
+                ? scopedClients.stream().map(Client::getId).collect(Collectors.toSet())
                 : Set.of();
 
         if (content && !visibleClientIds.isEmpty()) {
@@ -266,10 +276,14 @@ public class DashboardService {
                 .findByOwnerIdAndTagAndOccurredAtBetweenOrderByOccurredAtAsc(tenantId, EventTag.EVENT, dayStart,
                         dayAfterTomorrow.minusNanos(1));
         if (!manualEvents.isEmpty()) {
-            Map<UUID, String> eventClients = clientVisibility.visibleClients(currentUser).stream()
+            Map<UUID, String> eventClients = scopedClients.stream()
                     .collect(Collectors.toMap(Client::getId, Client::getName));
+            UUID personId = currentUser.getUserId();
             manualEvents.stream()
-                    .filter(event -> event.getClientId() == null || eventClients.containsKey(event.getClientId()))
+                    .filter(event -> event.getClientId() == null
+                            ? projectClients == null || personId.equals(event.getCreatedBy() == null
+                                    ? tenantId : event.getCreatedBy())
+                            : eventClients.containsKey(event.getClientId()))
                     .forEach(event -> {
                         var at = event.getOccurredAt().atZone(KYIV);
                         items.add(new TodayItemDto(
@@ -290,7 +304,7 @@ public class DashboardService {
         // «Новий запит» from a client's cabinet: on the list until someone marks it done, urgent ones
         // first; the date is when the client sent it.
         if (access.canView(AppSection.CLIENTS)) {
-            List<Client> clients = clientVisibility.visibleClients(currentUser);
+            List<Client> clients = scopedClients;
             Map<UUID, String> clientNames = clients.stream().collect(Collectors.toMap(Client::getId, Client::getName));
             clientWorkService.openRequests(tenantId, clientNames.keySet()).forEach(request -> {
                 LocalDate sent = LocalDate.ofInstant(request.getCreatedAt(), KYIV);

@@ -4,8 +4,7 @@ import com.frilanceos.backend.auth.AppSection;
 import com.frilanceos.backend.auth.UserAccount;
 import com.frilanceos.backend.auth.UserAccountRepository;
 import com.frilanceos.backend.auth.UserStatus;
-import com.frilanceos.backend.clients.ClientAssignee;
-import com.frilanceos.backend.clients.ClientAssigneeRepository;
+import com.frilanceos.backend.clients.ProjectAudience;
 import jakarta.annotation.PreDestroy;
 import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashSet;
@@ -25,9 +24,8 @@ import org.springframework.transaction.event.TransactionalEventListener;
 
 /**
  * Tells the team in Telegram that a client approved a post or asked for
- * changes. It goes to the account owner, the people assigned to that client
- * and the post's author, if they connected Telegram and can still see the
- * content plan. Sent after the client's answer is saved, off the request
+ * changes. It goes to the people on that client's project (see {@link ProjectAudience}) and the
+ * post's author, if they connected Telegram and can still see the content plan. Sent after the client's answer is saved, off the request
  * thread, so a slow Telegram never slows the client's cabinet.
  */
 @Component
@@ -38,17 +36,17 @@ public class ClientDecisionNotifier {
     private static final int COMMENT_LIMIT = 1500;
 
     private final UserAccountRepository userAccountRepository;
-    private final ClientAssigneeRepository assigneeRepository;
+    private final ProjectAudience audience;
     private final TelegramClient telegram;
     private final String publicUrl;
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
 
     public ClientDecisionNotifier(UserAccountRepository userAccountRepository,
-                                  ClientAssigneeRepository assigneeRepository,
+                                  ProjectAudience audience,
                                   TelegramClient telegram,
                                   @Value("${app.public-url:}") String publicUrl) {
         this.userAccountRepository = userAccountRepository;
-        this.assigneeRepository = assigneeRepository;
+        this.audience = audience;
         this.telegram = telegram;
         this.publicUrl = publicUrl == null ? "" : publicUrl.trim().replaceAll("/+$", "");
     }
@@ -76,15 +74,16 @@ public class ClientDecisionNotifier {
     }
 
     List<Long> recipientChats(ClientDecisionEvent event) {
+        Set<UUID> staffed = audience.staffedOn(event.tenantId(), event.clientId());
         Set<UUID> ids = new LinkedHashSet<>();
         ids.add(event.tenantId());
-        assigneeRepository.findByOwnerIdAndClientId(event.tenantId(), event.clientId()).stream()
-                .map(ClientAssignee::getUserId)
-                .forEach(ids::add);
+        ids.addAll(staffed);
         if (event.authorId() != null) {
             ids.add(event.authorId());
         }
         return userAccountRepository.findAllById(ids).stream()
+                .filter(account -> account.getId().equals(event.authorId())
+                        || audience.onProject(account, event.tenantId(), staffed))
                 .filter(account -> account.getTelegramChatId() != null)
                 .filter(account -> account.getStatus() == UserStatus.ACTIVE)
                 .filter(account -> mayReadContent(account, event.tenantId()))

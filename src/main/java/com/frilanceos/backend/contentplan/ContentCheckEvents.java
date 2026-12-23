@@ -9,8 +9,8 @@ public final class ContentCheckEvents {
     }
 
     /** Someone sent content to «Перевірка в агенції». */
-    public record SentForCheck(UUID tenantId, UUID postId, PostType type, String title, String clientName,
-                               UUID senderId, String senderName) {
+    public record SentForCheck(UUID tenantId, UUID postId, PostType type, String title, UUID clientId,
+                               String clientName, UUID senderId, String senderName) {
     }
 
     /** A checker approved (it goes to the client) or returned it with a comment. */

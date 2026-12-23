@@ -265,7 +265,8 @@ public class ContentPlanService {
     private void announceIfSentForCheck(SecurityUser currentUser, Post post, PostStatus before) {
         if (post.getStatus() == PostStatus.CHECK && before != PostStatus.CHECK) {
             events.publishEvent(new ContentCheckEvents.SentForCheck(post.getOwnerId(), post.getId(), post.getType(),
-                    post.getTitle(), post.getClientName(), currentUser.getUserId(), authorNameOf(currentUser)));
+                    post.getTitle(), post.getClientId(), post.getClientName(), currentUser.getUserId(),
+                    authorNameOf(currentUser)));
         }
     }
 

@@ -5,6 +5,7 @@ import com.frilanceos.backend.auth.AppSection;
 import com.frilanceos.backend.auth.UserAccount;
 import com.frilanceos.backend.auth.UserAccountRepository;
 import com.frilanceos.backend.auth.UserStatus;
+import com.frilanceos.backend.clients.ProjectAudience;
 import com.frilanceos.backend.common.security.SecurityUser;
 import com.frilanceos.backend.common.tenant.TenantContext;
 import com.frilanceos.backend.dashboard.DashboardService;
@@ -63,19 +64,21 @@ public class MorningTelegramJob {
     private final FinanceEntryRepository financeEntryRepository;
     private final AccessService accessService;
     private final DashboardService dashboardService;
+    private final ProjectAudience audience;
     private final TelegramClient telegram;
     private final String publicUrl;
     private final Clock clock;
 
     public MorningTelegramJob(UserAccountRepository userAccountRepository,
                               FinanceEntryRepository financeEntryRepository, AccessService accessService,
-                              DashboardService dashboardService, TelegramClient telegram,
+                              DashboardService dashboardService, ProjectAudience audience, TelegramClient telegram,
                               @Value("${app.public-url:}") String publicUrl,
                               @Value("${app.finance.reminder-zone:Europe/Kyiv}") String zone) {
         this.userAccountRepository = userAccountRepository;
         this.financeEntryRepository = financeEntryRepository;
         this.accessService = accessService;
         this.dashboardService = dashboardService;
+        this.audience = audience;
         this.telegram = telegram;
         this.publicUrl = publicUrl == null ? "" : publicUrl.trim().replaceAll("/+$", "");
         this.clock = Clock.system(ZoneId.of(zone));
@@ -150,7 +153,7 @@ public class MorningTelegramJob {
         SecurityUser asPerson = new SecurityUser(person.getId(), person.tenantId(), person.getRole());
         TenantContext.set(person.tenantId(), person.getId());
         try {
-            return dashboardService.todayFor(asPerson, today);
+            return dashboardService.todayFor(asPerson, today, audience.clientsOf(person));
         } finally {
             TenantContext.clear();
         }

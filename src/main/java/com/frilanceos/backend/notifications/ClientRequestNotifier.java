@@ -4,8 +4,7 @@ import com.frilanceos.backend.auth.AppSection;
 import com.frilanceos.backend.auth.UserAccount;
 import com.frilanceos.backend.auth.UserAccountRepository;
 import com.frilanceos.backend.auth.UserStatus;
-import com.frilanceos.backend.clients.ClientAssignee;
-import com.frilanceos.backend.clients.ClientAssigneeRepository;
+import com.frilanceos.backend.clients.ProjectAudience;
 import com.frilanceos.backend.clientwork.ClientRequestEvent;
 import jakarta.annotation.PreDestroy;
 import java.util.LinkedHashSet;
@@ -23,9 +22,9 @@ import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
 /**
- * Tells the team in Telegram that a client sent «Новий запит» from their cabinet: the account
- * owner and the people staffed on that client, if they connected Telegram, are still active and
- * can see clients. Sent after the request is saved, off the request thread.
+ * Tells the team in Telegram that a client sent «Новий запит» from their cabinet: the people on
+ * that client's project (see {@link ProjectAudience}), if they connected Telegram, are still
+ * active and can see clients. Sent after the request is saved, off the request thread.
  */
 @Component
 public class ClientRequestNotifier {
@@ -34,17 +33,17 @@ public class ClientRequestNotifier {
     private static final int DETAILS_LIMIT = 1500;
 
     private final UserAccountRepository userAccountRepository;
-    private final ClientAssigneeRepository assigneeRepository;
+    private final ProjectAudience audience;
     private final TelegramClient telegram;
     private final String publicUrl;
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
 
     public ClientRequestNotifier(UserAccountRepository userAccountRepository,
-                                 ClientAssigneeRepository assigneeRepository,
+                                 ProjectAudience audience,
                                  TelegramClient telegram,
                                  @Value("${app.public-url:}") String publicUrl) {
         this.userAccountRepository = userAccountRepository;
-        this.assigneeRepository = assigneeRepository;
+        this.audience = audience;
         this.telegram = telegram;
         this.publicUrl = publicUrl == null ? "" : publicUrl.trim().replaceAll("/+$", "");
     }
@@ -72,12 +71,12 @@ public class ClientRequestNotifier {
     }
 
     List<Long> recipientChats(ClientRequestEvent event) {
+        Set<UUID> staffed = audience.staffedOn(event.tenantId(), event.clientId());
         Set<UUID> ids = new LinkedHashSet<>();
         ids.add(event.tenantId());
-        assigneeRepository.findByOwnerIdAndClientId(event.tenantId(), event.clientId()).stream()
-                .map(ClientAssignee::getUserId)
-                .forEach(ids::add);
+        ids.addAll(staffed);
         return userAccountRepository.findAllById(ids).stream()
+                .filter(account -> audience.onProject(account, event.tenantId(), staffed))
                 .filter(account -> account.getTelegramChatId() != null)
                 .filter(account -> account.getStatus() == UserStatus.ACTIVE)
                 .filter(account -> account.getId().equals(event.tenantId())

@@ -60,14 +60,18 @@ public class TelegramService {
      * {@code botUrl}: the bot's t.me page, for the review hint on «Тариф»; null until the bot is set up.
      * The three switches are which Telegram messages this person gets besides the clients' answers:
      * the 9:00 plan of the day, the reminder an hour before an event, and — the owner only, null for
-     * everyone else — the 9:00 notice about client payments.
+     * everyone else — the 9:00 notice about client payments. {@code allClients} (owner only, null
+     * for everyone else): notices about every client, or only those she is on the team of.
      */
     public record TelegramStatus(boolean available, boolean connected, String botUrl, boolean morningPlan,
-                                 boolean eventReminders, Boolean payments) {
+                                 boolean eventReminders, Boolean payments, Boolean allClients) {
     }
 
-    /** What «Сповіщення в Telegram» saves; {@code payments} is ignored for anyone but the owner. */
-    public record TelegramNotices(boolean morningPlan, boolean eventReminders, Boolean payments) {
+    /**
+     * What «Сповіщення в Telegram» saves; {@code payments} and {@code allClients} (every client, or
+     * only those the owner is on) are the owner's alone and ignored for anyone else, or when absent.
+     */
+    public record TelegramNotices(boolean morningPlan, boolean eventReminders, Boolean payments, Boolean allClients) {
     }
 
     public record TelegramLink(String url) {
@@ -97,13 +101,17 @@ public class TelegramService {
         boolean payments = ownsAccount(account) && request.payments() != null
                 ? request.payments() : account.isTgPayments();
         account.updateTelegramNotices(request.morningPlan(), request.eventReminders(), payments);
+        if (ownsAccount(account) && request.allClients() != null) {
+            account.setTgAllClients(request.allClients());
+        }
         return statusOf(account);
     }
 
     private TelegramStatus statusOf(UserAccount account) {
         return new TelegramStatus(available(), account.getTelegramChatId() != null, botUrl(),
                 account.isTgMorningPlan(), account.isTgEventReminders(),
-                ownsAccount(account) ? account.isTgPayments() : null);
+                ownsAccount(account) ? account.isTgPayments() : null,
+                ownsAccount(account) ? account.isTgAllClients() : null);
     }
 
     private static boolean ownsAccount(UserAccount account) {

@@ -1,13 +1,11 @@
 package com.frilanceos.backend.notifications;
 
-import com.frilanceos.backend.auth.RoleAccessPolicy;
 import com.frilanceos.backend.auth.UserAccount;
 import com.frilanceos.backend.auth.UserAccountRepository;
 import com.frilanceos.backend.auth.UserStatus;
 import com.frilanceos.backend.clients.Client;
-import com.frilanceos.backend.clients.ClientAssignee;
-import com.frilanceos.backend.clients.ClientAssigneeRepository;
 import com.frilanceos.backend.clients.ClientRepository;
+import com.frilanceos.backend.clients.ProjectAudience;
 import com.frilanceos.backend.ledger.EventKind;
 import com.frilanceos.backend.ledger.EventLogEntry;
 import com.frilanceos.backend.ledger.EventLogEntryRepository;
@@ -21,7 +19,6 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -32,9 +29,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * A Telegram reminder an hour before an event someone added by hand (Zoom, a shoot, a meeting).
- * It goes to the people who see that event in «На сьогодні»: for an event tied to a client, the
- * owner, whoever sees all clients and the people staffed on that client; for one without a client,
- * the whole team. Each person can switch these off in Налаштування.
+ * It goes to the people on that client's project (see {@link ProjectAudience}) and whoever added
+ * the event; an event without a client reminds only whoever added it. Each person can switch these
+ * off in Налаштування.
  *
  * <p>Every five minutes the job takes the events that start within the hour and were not reminded
  * about yet, marks them, then sends. An event added less than an hour ahead is reminded about at
@@ -53,17 +50,17 @@ public class EventReminderJob {
 
     private final EventLogEntryRepository eventRepository;
     private final UserAccountRepository userAccountRepository;
-    private final ClientAssigneeRepository assigneeRepository;
+    private final ProjectAudience audience;
     private final ClientRepository clientRepository;
     private final TelegramClient telegram;
     private final TransactionTemplate transaction;
 
     public EventReminderJob(EventLogEntryRepository eventRepository, UserAccountRepository userAccountRepository,
-                            ClientAssigneeRepository assigneeRepository, ClientRepository clientRepository,
+                            ProjectAudience audience, ClientRepository clientRepository,
                             TelegramClient telegram, PlatformTransactionManager transactionManager) {
         this.eventRepository = eventRepository;
         this.userAccountRepository = userAccountRepository;
-        this.assigneeRepository = assigneeRepository;
+        this.audience = audience;
         this.clientRepository = clientRepository;
         this.telegram = telegram;
         this.transaction = new TransactionTemplate(transactionManager);
@@ -111,19 +108,15 @@ public class EventReminderJob {
 
     List<Long> recipientChats(EventLogEntry event) {
         UUID tenantId = event.getOwnerId();
-        Set<UUID> staffed = event.getClientId() == null ? Set.of()
-                : assigneeRepository.findByOwnerIdAndClientId(tenantId, event.getClientId()).stream()
-                        .map(ClientAssignee::getUserId)
-                        .collect(Collectors.toSet());
+        UUID addedBy = event.getCreatedBy() == null ? tenantId : event.getCreatedBy();
+        Set<UUID> staffed = event.getClientId() == null ? Set.of() : audience.staffedOn(tenantId, event.getClientId());
         return Stream.concat(userAccountRepository.findById(tenantId).stream(),
                         userAccountRepository.findByAgencyOwnerId(tenantId).stream())
                 .filter(account -> account.getTelegramChatId() != null)
                 .filter(account -> account.getStatus() == UserStatus.ACTIVE)
                 .filter(UserAccount::isTgEventReminders)
-                .filter(account -> event.getClientId() == null
-                        || account.getId().equals(tenantId)
-                        || RoleAccessPolicy.forRole(account.getRole()).allClients()
-                        || staffed.contains(account.getId()))
+                .filter(account -> account.getId().equals(addedBy)
+                        || (event.getClientId() != null && audience.onProject(account, tenantId, staffed)))
                 .map(UserAccount::getTelegramChatId)
                 .filter(Objects::nonNull)
                 .distinct()

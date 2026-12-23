@@ -146,6 +146,10 @@ public class UserAccount {
     @Column(name = "tg_payments", nullable = false)
     private boolean tgPayments = true;
 
+    /** Owner's row only: Telegram notices about every client (true) or only those she is staffed on. */
+    @Column(name = "tg_all_clients", nullable = false)
+    private boolean tgAllClients = true;
+
     protected UserAccount() {
     }
 
@@ -315,10 +319,18 @@ public class UserAccount {
         return tgPayments;
     }
 
+    public boolean isTgAllClients() {
+        return tgAllClients;
+    }
+
     public void updateTelegramNotices(boolean morningPlan, boolean eventReminders, boolean payments) {
         this.tgMorningPlan = morningPlan;
         this.tgEventReminders = eventReminders;
         this.tgPayments = payments;
+    }
+
+    public void setTgAllClients(boolean allClients) {
+        this.tgAllClients = allClients;
     }
 
     public void disconnectTelegram() {

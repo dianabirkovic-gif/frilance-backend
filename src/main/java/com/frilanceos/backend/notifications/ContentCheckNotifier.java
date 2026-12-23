@@ -3,12 +3,15 @@ package com.frilanceos.backend.notifications;
 import com.frilanceos.backend.auth.UserAccount;
 import com.frilanceos.backend.auth.UserAccountRepository;
 import com.frilanceos.backend.auth.UserStatus;
+import com.frilanceos.backend.clients.ProjectAudience;
 import com.frilanceos.backend.contentplan.AgencyCheckService;
 import com.frilanceos.backend.contentplan.ContentCheckEvents;
 import com.frilanceos.backend.contentplan.PostType;
 import jakarta.annotation.PreDestroy;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import org.slf4j.Logger;
@@ -19,7 +22,8 @@ import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
 /**
- * «Перевірка в агенції» in Telegram: the checkers of that format hear that content waits for them,
+ * «Перевірка в агенції» in Telegram: the checkers of that format who are on that client's project
+ * (see {@link ProjectAudience}) hear that content waits for them,
  * and the author hears whether it went on to the client or came back with a comment. Nobody hears
  * about their own action.
  */
@@ -31,14 +35,17 @@ public class ContentCheckNotifier {
 
     private final AgencyCheckService agencyCheck;
     private final UserAccountRepository userAccountRepository;
+    private final ProjectAudience audience;
     private final TelegramClient telegram;
     private final String publicUrl;
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
 
     public ContentCheckNotifier(AgencyCheckService agencyCheck, UserAccountRepository userAccountRepository,
-                                TelegramClient telegram, @Value("${app.public-url:}") String publicUrl) {
+                                ProjectAudience audience, TelegramClient telegram,
+                                @Value("${app.public-url:}") String publicUrl) {
         this.agencyCheck = agencyCheck;
         this.userAccountRepository = userAccountRepository;
+        this.audience = audience;
         this.telegram = telegram;
         this.publicUrl = publicUrl == null ? "" : publicUrl.trim().replaceAll("/+$", "");
     }
@@ -48,8 +55,10 @@ public class ContentCheckNotifier {
         if (!telegram.isConfigured()) {
             return;
         }
+        Set<UUID> staffed = event.clientId() == null ? null : audience.staffedOn(event.tenantId(), event.clientId());
         List<Long> chats = agencyCheck.checkersFor(event.tenantId(), event.type()).stream()
                 .filter(account -> !account.getId().equals(event.senderId()))
+                .filter(account -> staffed == null || audience.onProject(account, event.tenantId(), staffed))
                 .map(UserAccount::getTelegramChatId)
                 .filter(Objects::nonNull)
                 .distinct()
