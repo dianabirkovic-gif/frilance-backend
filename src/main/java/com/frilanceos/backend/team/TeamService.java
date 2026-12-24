@@ -51,9 +51,12 @@ public class TeamService {
     private final TeamMemberRepository teamMemberRepository;
     private final PasswordEncoder passwordEncoder;
     private final ClientAssigneeRepository clientAssigneeRepository;
+    private final com.frilanceos.backend.clients.ClientRepository clientRepository;
 
     public TeamService(UserAccountRepository userAccountRepository, TeamMemberRepository teamMemberRepository,
-                        PasswordEncoder passwordEncoder, ClientAssigneeRepository clientAssigneeRepository) {
+                        PasswordEncoder passwordEncoder, ClientAssigneeRepository clientAssigneeRepository,
+                        com.frilanceos.backend.clients.ClientRepository clientRepository) {
+        this.clientRepository = clientRepository;
         this.userAccountRepository = userAccountRepository;
         this.teamMemberRepository = teamMemberRepository;
         this.passwordEncoder = passwordEncoder;
@@ -296,9 +299,21 @@ public class TeamService {
                 .orElse(null));
     }
 
+    /**
+     * The clients a person is staffed on are counted from the clients themselves, archived ones left
+     * out, the same way «Огляд» counts them (the stored team_member figures were never updated); the
+     * load is that count against their norm.
+     */
     private TeamMemberResponse toResponse(UserAccount user, TeamMember member) {
-        int loadPercent = member != null ? member.getLoadPercent() : 0;
-        int clientCount = member != null ? member.getClientCount() : 0;
+        java.util.Set<UUID> live = clientRepository.findByOwnerId(user.tenantId()).stream()
+                .filter(client -> client.getStatus() != com.frilanceos.backend.clients.ClientStatus.ARCHIVED)
+                .map(com.frilanceos.backend.clients.Client::getId)
+                .collect(java.util.stream.Collectors.toSet());
+        int clientCount = (int) clientAssigneeRepository.findByOwnerIdAndUserId(user.tenantId(), user.getId()).stream()
+                .filter(assignee -> live.contains(assignee.getClientId()))
+                .count();
+        Integer norm = user.getClientNorm();
+        int loadPercent = norm == null || norm <= 0 ? 0 : Math.round(clientCount * 100f / norm);
         return new TeamMemberResponse(user.getId(), user.getFullName(), user.getEmail(), user.getRole(),
                 user.getStatus(), loadPercent, clientCount, effectiveAccess(user).levels(), user.getClientNorm());
     }
