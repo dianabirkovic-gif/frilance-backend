@@ -10,6 +10,10 @@ public interface EventLogEntryRepository extends JpaRepository<EventLogEntry, UU
 
     List<EventLogEntry> findByOwnerIdOrderByOccurredAtDesc(UUID ownerId, Pageable pageable);
 
+    /** «Реєстр подій» for one month, newest first. */
+    List<EventLogEntry> findByOwnerIdAndOccurredAtBetweenOrderByOccurredAtDesc(UUID ownerId, Instant from, Instant to,
+                                                                              Pageable pageable);
+
     /** The client card's "Останні події" tab — one client's slice of the shared ledger. */
     List<EventLogEntry> findByOwnerIdAndClientIdOrderByOccurredAtDesc(UUID ownerId, UUID clientId, Pageable pageable);
 

@@ -79,6 +79,10 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class DashboardService {
 
+    /** A month of «Реєстр подій»: enough for a busy agency, still one screen to scroll. */
+    static final int LEDGER_LIMIT = 100;
+    private static final int LEDGER_FETCH = 300;
+
     private static final Locale UK = Locale.forLanguageTag("uk-UA");
     private static final Map<DayOfWeek, String> WEEKDAY_LABELS = Map.of(
             DayOfWeek.MONDAY, "Пн",
@@ -168,7 +172,7 @@ public class DashboardService {
                         ? buildFinanceSummary(tenantId, today)
                         : buildPersonalPaySummary(currentUser, tenantId, today),
                 canViewTeam ? buildTeamWorkload(tenantId) : List.of(),
-                buildEventLedger(currentUser, tenantId, canViewAgencyFinance),
+                buildEventLedger(currentUser, tenantId, canViewAgencyFinance, YearMonth.from(today)),
                 buildToday(currentUser, access, tenantId, today, canViewAgencyFinance, TODAY_LIMIT, null));
     }
 
@@ -606,10 +610,24 @@ public class DashboardService {
      * an entry that was never monetary looks like. The description stays,
      * because "who did what" is what the feed is for.
      */
+    /**
+     * «Реєстр подій» for any month (Diana, Dec 24: it grew forever, and an event planned half a year
+     * ahead sat on top). The overview opens on the current month.
+     */
+    @Transactional(readOnly = true)
+    public List<LedgerEntryDto> eventLedgerFor(SecurityUser currentUser, YearMonth month) {
+        UUID tenantId = TenantContext.currentTenantId();
+        boolean canViewAgencyFinance = RoleAccessPolicy.forRole(currentUser.getRole()).ownsTenant()
+                && accessService.accessFor(currentUser).canView(AppSection.FINANCE);
+        return buildEventLedger(currentUser, tenantId, canViewAgencyFinance, month);
+    }
+
     private List<LedgerEntryDto> buildEventLedger(SecurityUser currentUser, UUID tenantId,
-                                                  boolean canViewAgencyFinance) {
-        List<EventLogEntry> entries = eventLogEntryRepository
-                .findByOwnerIdOrderByOccurredAtDesc(tenantId, PageRequest.of(0, 20));
+                                                  boolean canViewAgencyFinance, YearMonth month) {
+        List<EventLogEntry> entries = eventLogEntryRepository.findByOwnerIdAndOccurredAtBetweenOrderByOccurredAtDesc(
+                tenantId, month.atDay(1).atStartOfDay(KYIV).toInstant(),
+                month.plusMonths(1).atDay(1).atStartOfDay(KYIV).toInstant().minusNanos(1),
+                PageRequest.of(0, LEDGER_FETCH));
         // An event added by hand for a client is for the people who see that client.
         Set<UUID> visibleClientIds = entries.stream().anyMatch(entry -> entry.getTag() == EventTag.EVENT
                 && entry.getClientId() != null)
@@ -622,7 +640,7 @@ public class DashboardService {
                 .filter(entry -> canViewAgencyFinance || entry.getTag() != EventTag.MONEY)
                 .filter(entry -> entry.getTag() != EventTag.EVENT || entry.getClientId() == null
                         || visibleClientIds.contains(entry.getClientId()))
-                .limit(10)
+                .limit(LEDGER_LIMIT)
                 .map(entry -> {
                     BigDecimal amount = canViewAgencyFinance ? entry.getAmount() : null;
                     var at = entry.getOccurredAt().atZone(KYIV);

@@ -278,6 +278,36 @@ class DashboardOverviewIntegrationTest {
         assertThat(overview.financeSummary().rows()).hasSize(3);
     }
 
+    /** Diana, Dec 24: the register grew forever, and an event half a year ahead sat on top. */
+    @Test
+    @SuppressWarnings("unchecked")
+    void theEventRegisterShowsOneMonthAtATime() {
+        AuthResponse owner = registerOwner();
+        java.time.LocalDate today = java.time.LocalDate.now(java.time.ZoneId.of("Europe/Kyiv"));
+        java.time.LocalDate later = today.plusMonths(5).withDayOfMonth(10);
+        for (var event : List.of(Map.of("title", "Зйомка зараз", "date", today.toString()),
+                Map.of("title", "Зйомка влітку", "date", later.toString()))) {
+            Map<String, Object> body = new java.util.HashMap<>(event);
+            body.put("kind", "SHOOT");
+            body.put("time", "12:00");
+            assertThat(restTemplate.exchange(url("/api/v1/events"), HttpMethod.POST,
+                    new HttpEntity<>(body, bearer(owner.accessToken())), String.class).getStatusCode().is2xxSuccessful())
+                    .isTrue();
+        }
+
+        assertThat(overviewFor(owner).eventLedger()).extracting(DashboardOverviewResponse.LedgerEntryDto::description)
+                .anyMatch(text -> text.contains("Зйомка зараз"))
+                .noneMatch(text -> text.contains("Зйомка влітку"));
+        List<Map<String, Object>> summer = restTemplate.exchange(
+                url("/api/v1/dashboard/events?month=" + java.time.YearMonth.from(later)), HttpMethod.GET,
+                new HttpEntity<>(bearer(owner.accessToken())), List.class).getBody();
+        assertThat(summer).extracting(row -> (String) row.get("description"))
+                .anyMatch(text -> text.contains("Зйомка влітку"))
+                .noneMatch(text -> text.contains("Зйомка зараз"));
+        assertThat(restTemplate.exchange(url("/api/v1/dashboard/events?month=bad"), HttpMethod.GET,
+                new HttpEntity<>(bearer(owner.accessToken())), String.class).getStatusCode().value()).isEqualTo(400);
+    }
+
     /** Diana, Dec 24: the load showed 0 clients for everyone though she had staffed them. */
     @Test
     void teamLoadCountsTheClientsEachPersonIsStaffedOn() {
