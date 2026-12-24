@@ -20,6 +20,7 @@ import com.frilanceos.backend.finance.dto.FinanceResponse.FinanceDto;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.EnumMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -148,6 +149,33 @@ class DashboardOverviewIntegrationTest {
         ResponseEntity<String> response = restTemplate.getForEntity(url("/api/v1/dashboard/overview"), String.class);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void eachPersonKeepsTheirOwnOrderOfTheOverviewBlocks() {
+        AuthResponse owner = registerOwner();
+        AuthResponse member = inviteMember(owner, Role.SMM, fullEverywhere());
+        String path = "/api/v1/me/dashboard-order";
+
+        Map<String, Object> empty = restTemplate.exchange(url(path), HttpMethod.GET,
+                new HttpEntity<>(bearer(owner.accessToken())), Map.class).getBody();
+        assertThat((List<String>) empty.get("order")).isEmpty();
+
+        restTemplate.exchange(url(path), HttpMethod.PUT, new HttpEntity<>(
+                Map.of("order", List.of("today", "attention", "today", "revenue")), bearer(owner.accessToken())), Map.class);
+        Map<String, Object> saved = restTemplate.exchange(url(path), HttpMethod.GET,
+                new HttpEntity<>(bearer(owner.accessToken())), Map.class).getBody();
+        assertThat((List<String>) saved.get("order")).containsExactly("today", "attention", "revenue");
+
+        // Somebody else's order is their own.
+        Map<String, Object> theirs = restTemplate.exchange(url(path), HttpMethod.GET,
+                new HttpEntity<>(bearer(member.accessToken())), Map.class).getBody();
+        assertThat((List<String>) theirs.get("order")).isEmpty();
+
+        assertThat(restTemplate.exchange(url(path), HttpMethod.PUT, new HttpEntity<>(
+                Map.of("order", List.of("<script>")), bearer(owner.accessToken())), String.class).getStatusCode())
+                .isEqualTo(org.springframework.http.HttpStatus.BAD_REQUEST);
     }
 
     private String url(String path) {

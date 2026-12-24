@@ -138,6 +138,10 @@ public class UserAccount {
     @Column(name = "first_steps_hidden", nullable = false)
     private boolean firstStepsHidden;
 
+    /** This person's order of the blocks on «Огляд», comma-separated keys; null for the default. */
+    @Column(name = "dashboard_order", length = 300)
+    private String dashboardOrder;
+
     /** «Перевірка в агенції» before the client sees content. Agency owner's row only; on by default. */
     @Column(name = "content_check", nullable = false)
     private boolean contentCheck = true;
@@ -297,6 +301,14 @@ public class UserAccount {
 
     public boolean isFirstStepsHidden() {
         return firstStepsHidden;
+    }
+
+    public String getDashboardOrder() {
+        return dashboardOrder;
+    }
+
+    public void setDashboardOrder(String order) {
+        this.dashboardOrder = order;
     }
 
     public void hideFirstSteps() {
