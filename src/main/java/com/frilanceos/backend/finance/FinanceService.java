@@ -377,8 +377,8 @@ public class FinanceService {
                 .add(settledSum(previous, FinanceEntryType.PAYOUT));
 
         BigDecimal taxReserveGoal = monthlyGoalRepository
-                .findByOwnerIdAndGoalMonth(tenantId, month.toString())
-                .map(MonthlyGoal::getTaxReserveGoal)
+                .findFirstByOwnerIdAndGoalMonthLessThanEqualOrderByGoalMonthDesc(tenantId, month.toString())
+                .map(goal -> goal.taxReserveGoalFor(income))
                 .orElse(BigDecimal.ZERO);
 
         List<FinanceEntry> receivable = overdue.stream()

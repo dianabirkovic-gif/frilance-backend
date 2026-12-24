@@ -251,6 +251,18 @@ public class TeamService {
      * tenant another way (the demo seed in V4, for one) listed in the UI with
      * an edit button that could only ever 404.
      */
+    /** «Скільки клієнтів може вести»: 1 to 100, or null to clear it. Owner only. */
+    @org.springframework.transaction.annotation.Transactional
+    public TeamMemberResponse updateNorm(SecurityUser currentUser, UUID userId, Integer norm) {
+        requireOwner(currentUser, "Only the agency owner can set the norm");
+        if (norm != null && (norm < 1 || norm > 100)) {
+            throw ApiException.badRequest("The norm is from 1 to 100 clients");
+        }
+        UserAccount user = tenantMember(userId, TenantContext.currentTenantId());
+        user.setClientNorm(norm);
+        return toResponse(user);
+    }
+
     private UserAccount tenantMember(UUID userId, UUID tenantId) {
         return userAccountRepository.findByIdAndAgencyOwnerId(userId, tenantId)
                 .orElseThrow(() -> ApiException.notFound("Team member not found"));
@@ -288,6 +300,6 @@ public class TeamService {
         int loadPercent = member != null ? member.getLoadPercent() : 0;
         int clientCount = member != null ? member.getClientCount() : 0;
         return new TeamMemberResponse(user.getId(), user.getFullName(), user.getEmail(), user.getRole(),
-                user.getStatus(), loadPercent, clientCount, effectiveAccess(user).levels());
+                user.getStatus(), loadPercent, clientCount, effectiveAccess(user).levels(), user.getClientNorm());
     }
 }

@@ -97,23 +97,35 @@ public record DashboardOverviewResponse(
      */
     public record FinanceSummary(
             String scope,
-            List<FinanceRowDto> rows
+            List<FinanceRowDto> rows,
+            /** AGENCY only: whether «Ціль на місяць» is set; without it the bars have nothing to fill. */
+            boolean goalSet
     ) {
+        public FinanceSummary(String scope, List<FinanceRowDto> rows) {
+            this(scope, rows, false);
+        }
     }
 
     public record FinanceRowDto(
             String label,
             BigDecimal amount,
             int percentOfGoal,
-            String colorRole
+            String colorRole,
+            /** What the bar is measured against (the goal, or the income for a share); null when nothing. */
+            BigDecimal target
     ) {
+        public FinanceRowDto(String label, BigDecimal amount, int percentOfGoal, String colorRole) {
+            this(label, amount, percentOfGoal, colorRole, null);
+        }
     }
 
     public record TeamMemberDto(
             String name,
             String role,
             int loadPercent,
-            int clientCount
+            int clientCount,
+            /** Null: no norm set, so there is nothing to measure the load against. */
+            Integer clientNorm
     ) {
     }
 

@@ -26,6 +26,8 @@ public record TeamMemberResponse(
         UserStatus status,
         int loadPercent,
         int clientCount,
-        Map<AppSection, AccessLevel> access
+        Map<AppSection, AccessLevel> access,
+        /** How many clients they can handle; null until the owner sets it. */
+        Integer clientNorm
 ) {
 }

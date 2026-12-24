@@ -50,6 +50,15 @@ public class TeamController {
         return ResponseEntity.ok(teamService.updateAccess(currentUser, id, request));
     }
 
+    public record NormRequest(Integer norm) {
+    }
+
+    @PatchMapping("/{id}/norm")
+    public ResponseEntity<TeamMemberResponse> updateNorm(@AuthenticationPrincipal SecurityUser currentUser,
+                                                         @PathVariable UUID id, @RequestBody NormRequest request) {
+        return ResponseEntity.ok(teamService.updateNorm(currentUser, id, request.norm()));
+    }
+
     @PostMapping("/{id}/deactivate")
     public ResponseEntity<DeactivateMemberResponse> deactivate(@AuthenticationPrincipal SecurityUser currentUser,
                                                                @PathVariable UUID id,

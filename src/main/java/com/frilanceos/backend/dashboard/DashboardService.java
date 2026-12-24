@@ -535,17 +535,25 @@ public class DashboardService {
         BigDecimal teamExpenses = sumByType(entries, FinanceEntryType.PAYOUT);
         BigDecimal taxReserve = sumByType(entries, FinanceEntryType.TAX);
 
-        MonthlyGoal goal = monthlyGoalRepository.findByOwnerIdAndGoalMonth(tenantId, month.toString())
+        MonthlyGoal goal = monthlyGoalRepository
+                .findFirstByOwnerIdAndGoalMonthLessThanEqualOrderByGoalMonthDesc(tenantId, month.toString())
                 .orElse(null);
         BigDecimal revenueGoal = goal != null ? goal.getRevenueGoal() : BigDecimal.ZERO;
-        BigDecimal taxReserveGoal = goal != null ? goal.getTaxReserveGoal() : BigDecimal.ZERO;
+        BigDecimal taxReserveGoal = goal != null ? goal.taxReserveGoalFor(income) : BigDecimal.ZERO;
 
         List<FinanceRowDto> rows = List.of(
-                new FinanceRowDto("Дохід", income, percentOf(income, revenueGoal), "brand"),
-                new FinanceRowDto("Витрати команди", teamExpenses, percentOf(teamExpenses, income), "info"),
-                new FinanceRowDto("Резерв на податки", taxReserve, percentOf(taxReserve, taxReserveGoal), "gold"));
+                new FinanceRowDto("Дохід", income, percentOf(income, revenueGoal), "brand",
+                        positiveOrNull(revenueGoal)),
+                new FinanceRowDto("Витрати команди", teamExpenses, percentOf(teamExpenses, income), "info",
+                        positiveOrNull(income)),
+                new FinanceRowDto("Резерв на податки", taxReserve, percentOf(taxReserve, taxReserveGoal), "gold",
+                        positiveOrNull(taxReserveGoal)));
 
-        return new FinanceSummary("AGENCY", rows);
+        return new FinanceSummary("AGENCY", rows, goal != null);
+    }
+
+    private static BigDecimal positiveOrNull(BigDecimal value) {
+        return value != null && value.signum() > 0 ? value : null;
     }
 
     private BigDecimal sumByType(List<FinanceEntry> entries, FinanceEntryType type) {
@@ -569,8 +577,8 @@ public class DashboardService {
     /**
      * How many clients each person on the team is staffed on, counted from the clients themselves
      * (Diana, Dec 24: the stored figures were never updated and showed 0 for everyone). Archived
-     * clients don't count. Until each person has a norm, the bar is measured against whoever has the
-     * most clients right now.
+     * clients don't count. The bar is measured against each person's norm, «скільки клієнтів може
+     * вести», which the owner sets in «Команда»; without one there is no bar, only the count.
      */
     private List<TeamMemberDto> buildTeamWorkload(UUID tenantId) {
         List<Client> clients = clientRepository.findByOwnerId(tenantId).stream()
@@ -580,26 +588,18 @@ public class DashboardService {
                 : clientAssigneeRepository.findByOwnerIdAndClientIdIn(tenantId,
                                 clients.stream().map(Client::getId).toList()).stream()
                         .collect(Collectors.groupingBy(ClientAssignee::getUserId, Collectors.counting()));
-        List<TeamMember> rows = teamMemberRepository.findByOwnerIdOrderByLoadPercentDesc(tenantId);
-        List<TeamMemberDto> members = new ArrayList<>(rows.stream()
-                .map(member -> new TeamMemberDto(member.getName(), member.getRole().name(), 0,
-                        member.getUserId() == null ? 0 : clientsPerPerson.getOrDefault(member.getUserId(), 0L).intValue()))
-                .toList());
-        // Anyone on the team whose workload row is missing (moved in from an
-        // older agency, say) still belongs on the card, with nothing on them yet.
-        Set<UUID> withRow = rows.stream().map(TeamMember::getUserId).filter(Objects::nonNull).collect(Collectors.toSet());
-        Set<String> rowNames = rows.stream().map(TeamMember::getName).collect(Collectors.toSet());
-        userAccountRepository.findByAgencyOwnerId(tenantId).stream()
+        List<TeamMemberDto> members = new ArrayList<>(userAccountRepository.findByAgencyOwnerId(tenantId).stream()
                 .filter(account -> account.getStatus() != UserStatus.DEACTIVATED)
-                .filter(account -> !withRow.contains(account.getId()) && !rowNames.contains(account.getFullName()))
-                .forEach(account -> members.add(new TeamMemberDto(account.getFullName(), account.getRole().name(), 0,
-                        clientsPerPerson.getOrDefault(account.getId(), 0L).intValue())));
-        int most = members.stream().mapToInt(TeamMemberDto::clientCount).max().orElse(0);
+                .map(account -> {
+                    int count = clientsPerPerson.getOrDefault(account.getId(), 0L).intValue();
+                    Integer norm = account.getClientNorm();
+                    int percent = norm == null || norm <= 0 ? 0 : Math.round(count * 100f / norm);
+                    return new TeamMemberDto(account.getFullName(), account.getRole().name(), percent, count, norm);
+                })
+                .toList());
         return members.stream()
-                .map(member -> new TeamMemberDto(member.name(), member.role(),
-                        most == 0 ? 0 : Math.round(member.clientCount() * 100f / most), member.clientCount()))
                 .sorted(Comparator.comparingInt(TeamMemberDto::clientCount).reversed())
-                .limit(4)
+                .limit(6)
                 .toList();
     }
 

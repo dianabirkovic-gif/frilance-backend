@@ -142,6 +142,10 @@ public class UserAccount {
     @Column(name = "dashboard_order", length = 300)
     private String dashboardOrder;
 
+    /** How many clients this person can handle; the team load is measured against it. Null: not set. */
+    @Column(name = "client_norm")
+    private Integer clientNorm;
+
     /** «Перевірка в агенції» before the client sees content. Agency owner's row only; on by default. */
     @Column(name = "content_check", nullable = false)
     private boolean contentCheck = true;
@@ -301,6 +305,14 @@ public class UserAccount {
 
     public boolean isFirstStepsHidden() {
         return firstStepsHidden;
+    }
+
+    public Integer getClientNorm() {
+        return clientNorm;
+    }
+
+    public void setClientNorm(Integer norm) {
+        this.clientNorm = norm;
     }
 
     public String getDashboardOrder() {

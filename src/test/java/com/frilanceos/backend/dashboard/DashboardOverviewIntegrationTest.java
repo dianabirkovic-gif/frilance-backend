@@ -278,6 +278,36 @@ class DashboardOverviewIntegrationTest {
         assertThat(overview.financeSummary().rows()).hasSize(3);
     }
 
+    /** «Ціль на місяць»: the bars on the overview fill against the owner's goal and tax share. */
+    @Test
+    @SuppressWarnings("unchecked")
+    void theOwnersMonthlyGoalSetsWhatTheFinanceBarsMeasure() {
+        AuthResponse owner = registerOwner();
+        assertThat(overviewFor(owner).financeSummary().goalSet()).isFalse();
+        restTemplate.exchange(url("/api/v1/finance/entries"), HttpMethod.POST, new HttpEntity<>(Map.of(
+                "type", "INCOME", "amount", 40000, "entryDate", java.time.LocalDate.now().toString(),
+                "title", "Оплата", "paymentMethod", "BANK_TRANSFER", "paymentStatus", "PAID"),
+                bearer(owner.accessToken())), String.class);
+
+        Map<String, Object> goal = restTemplate.exchange(url("/api/v1/finance/goal"), HttpMethod.PUT,
+                new HttpEntity<>(Map.of("revenueGoal", 100000, "taxPercent", 5), bearer(owner.accessToken())),
+                Map.class).getBody();
+        assertThat(goal.get("since")).isEqualTo(java.time.YearMonth.now(java.time.ZoneId.of("Europe/Kyiv")).toString());
+
+        DashboardOverviewResponse.FinanceSummary summary = overviewFor(owner).financeSummary();
+        assertThat(summary.goalSet()).isTrue();
+        DashboardOverviewResponse.FinanceRowDto income = summary.rows().get(0);
+        assertThat(income.percentOfGoal()).isEqualTo(40);
+        assertThat(income.target()).isEqualByComparingTo("100000");
+        // 5% of 40 000 is the tax reserve to set aside this month.
+        assertThat(summary.rows().get(2).target()).isEqualByComparingTo("2000");
+
+        AuthResponse member = inviteMember(owner, Role.PROJECT_MANAGER, fullEverywhere());
+        assertThat(restTemplate.exchange(url("/api/v1/finance/goal"), HttpMethod.PUT,
+                new HttpEntity<>(Map.of("revenueGoal", 1), bearer(member.accessToken())), String.class)
+                .getStatusCode().value()).isEqualTo(403);
+    }
+
     /** Diana, Dec 24: the register grew forever, and an event half a year ahead sat on top. */
     @Test
     @SuppressWarnings("unchecked")
@@ -327,7 +357,21 @@ class DashboardOverviewIntegrationTest {
 
         List<DashboardOverviewResponse.TeamMemberDto> load = overviewFor(owner).teamWorkload();
         assertThat(load).extracting(DashboardOverviewResponse.TeamMemberDto::clientCount).containsExactly(3, 1);
-        assertThat(load).extracting(DashboardOverviewResponse.TeamMemberDto::loadPercent).containsExactly(100, 33);
+        // No norm yet: nothing to measure against.
+        assertThat(load).extracting(DashboardOverviewResponse.TeamMemberDto::clientNorm).containsOnlyNulls();
+
+        // The owner sets each person's norm; the bar is measured against it, and may go past 100%.
+        for (var norm : List.of(Map.entry(busy, 2), Map.entry(calm, 4))) {
+            assertThat(restTemplate.exchange(url("/api/v1/team/" + norm.getKey() + "/norm"), HttpMethod.PATCH,
+                    new HttpEntity<>(Map.of("norm", norm.getValue()), bearer(owner.accessToken())), Map.class)
+                    .getStatusCode().is2xxSuccessful()).isTrue();
+        }
+        load = overviewFor(owner).teamWorkload();
+        assertThat(load).extracting(DashboardOverviewResponse.TeamMemberDto::loadPercent).containsExactly(150, 25);
+        assertThat(load).extracting(DashboardOverviewResponse.TeamMemberDto::clientNorm).containsExactly(2, 4);
+        assertThat(restTemplate.exchange(url("/api/v1/team/" + busy + "/norm"), HttpMethod.PATCH,
+                new HttpEntity<>(Map.of("norm", 0), bearer(owner.accessToken())), String.class).getStatusCode().value())
+                .isEqualTo(400);
     }
 
     /** Team load is the owner's; the team sees their own tasks, not each other's load. */
