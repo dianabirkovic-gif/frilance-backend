@@ -159,6 +159,7 @@ public class ContentPlanService {
         post.setCaption(request.caption());
         postRepository.save(post);
         announceIfSentForCheck(currentUser, post, PostStatus.DRAFT);
+        announceTeamActivity(currentUser, post, TeamActivityEvents.Kind.CREATED);
         return toDto(post);
     }
 
@@ -228,6 +229,9 @@ public class ContentPlanService {
         checkRepository.save(new PostAgencyCheck(post.getOwnerId(), post.getId(),
                 approve ? PostAgencyCheck.Decision.APPROVED : PostAgencyCheck.Decision.RETURNED, comment,
                 currentUser.getUserId(), checkerName, java.time.Instant.now()));
+        if (approve) {
+            announceTeamActivity(currentUser, post, TeamActivityEvents.Kind.SENT_TO_CLIENT);
+        }
         events.publishEvent(new ContentCheckEvents.Checked(post.getOwnerId(), post.getId(), post.getType(),
                 post.getTitle(), post.getClientName(), post.getAuthorId(), currentUser.getUserId(), checkerName,
                 approve, comment));
@@ -262,7 +266,22 @@ public class ContentPlanService {
         }
     }
 
+    /** The owner's own moves need no notice; a team member's go to her Telegram. */
+    private void announceTeamActivity(SecurityUser currentUser, Post post, TeamActivityEvents.Kind kind) {
+        if (currentUser.getUserId().equals(post.getOwnerId())) {
+            return;
+        }
+        events.publishEvent(new TeamActivityEvents.PostActivity(post.getOwnerId(), post.getId(), kind, post.getType(),
+                post.getTitle(), post.getClientId(), post.getClientName(), post.getScheduledDate(),
+                currentUser.getUserId(), authorNameOf(currentUser)));
+    }
+
     private void announceIfSentForCheck(SecurityUser currentUser, Post post, PostStatus before) {
+        if (post.getStatus() != before && post.getStatus() == PostStatus.REVIEW) {
+            announceTeamActivity(currentUser, post, TeamActivityEvents.Kind.SENT_TO_CLIENT);
+        } else if (post.getStatus() != before && post.getStatus() == PostStatus.PUBLISHED) {
+            announceTeamActivity(currentUser, post, TeamActivityEvents.Kind.PUBLISHED);
+        }
         if (post.getStatus() == PostStatus.CHECK && before != PostStatus.CHECK) {
             events.publishEvent(new ContentCheckEvents.SentForCheck(post.getOwnerId(), post.getId(), post.getType(),
                     post.getTitle(), post.getClientId(), post.getClientName(), currentUser.getUserId(),

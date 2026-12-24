@@ -150,6 +150,10 @@ public class UserAccount {
     @Column(name = "tg_all_clients", nullable = false)
     private boolean tgAllClients = true;
 
+    /** Owner's row only: Telegram notices about what the team does with posts. */
+    @Column(name = "tg_team_activity", nullable = false)
+    private boolean tgTeamActivity = true;
+
     protected UserAccount() {
     }
 
@@ -331,6 +335,14 @@ public class UserAccount {
 
     public void setTgAllClients(boolean allClients) {
         this.tgAllClients = allClients;
+    }
+
+    public boolean isTgTeamActivity() {
+        return tgTeamActivity;
+    }
+
+    public void setTgTeamActivity(boolean teamActivity) {
+        this.tgTeamActivity = teamActivity;
     }
 
     public void disconnectTelegram() {

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.after;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
@@ -182,6 +183,48 @@ class TelegramAudienceIntegrationTest {
         // A team member has no such switch.
         Map<String, Object> leraStatus = send(leraH, HttpMethod.GET, "/api/v1/me/telegram", null).getBody();
         assertThat(leraStatus).containsEntry("allClients", null);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void theOwnerHearsWhatHerTeamDoesWithPosts() {
+        AuthResponse ownerAuth = restTemplate.postForObject(url("/api/v1/auth/register"), new RegisterRequest(
+                "team-" + UUID.randomUUID() + "@example.com", "password123", "Діана Тест", WorkMode.AGENCY),
+                AuthResponse.class);
+        UUID tenant = jwtService.parse(ownerAuth.accessToken()).userId();
+        HttpHeaders ownerH = bearer(ownerAuth.accessToken());
+        UserAccount lera = member(tenant, Role.SMM, "Лєра");
+        long ownerChat = connect(userAccountRepository.findById(tenant).orElseThrow());
+        connect(lera);
+        HttpHeaders leraH = bearer(jwtService.issueAccessToken(lera));
+        String hotel = (String) send(ownerH, HttpMethod.POST, "/api/v1/clients", client("Готель", List.of(lera.getId())))
+                .getBody().get("id");
+        String today = LocalDate.now(KYIV).toString();
+
+        // A new post by Лєра, then marked published.
+        clearInvocations(telegram);
+        String postId = (String) send(leraH, HttpMethod.POST, "/api/v1/content-plan/posts", Map.of(
+                "clientId", hotel, "type", "POST", "title", "Меню на свята", "scheduledDate", today,
+                "status", "DRAFT")).getBody().get("id");
+        verify(telegram, timeout(5000)).sendMessage(eq(ownerChat), contains("Лєра додав(-ла) пост «Меню на свята» для «Готель»"));
+        send(leraH, HttpMethod.PATCH, "/api/v1/content-plan/posts/" + postId + "/status", Map.of("status", "PUBLISHED"));
+        verify(telegram, timeout(5000)).sendMessage(eq(ownerChat), contains("Лєра опублікував(-ла) пост «Меню на свята»"));
+
+        // Her own posts need no notice.
+        clearInvocations(telegram);
+        send(ownerH, HttpMethod.POST, "/api/v1/content-plan/posts", Map.of("clientId", hotel, "type", "POST",
+                "title", "Мій пост", "scheduledDate", today, "status", "DRAFT"));
+
+        // «Дії команди» off: Лєра's next post stays quiet.
+        Map<String, Object> status = send(ownerH, HttpMethod.PUT, "/api/v1/me/telegram/notices",
+                Map.of("morningPlan", true, "eventReminders", true, "teamActivity", false)).getBody();
+        assertThat(status).containsEntry("teamActivity", false).containsEntry("allClients", true);
+        send(leraH, HttpMethod.POST, "/api/v1/content-plan/posts", Map.of("clientId", hotel, "type", "POST",
+                "title", "Тихий пост", "scheduledDate", today, "status", "DRAFT"));
+        verify(telegram, after(1500).never()).sendMessage(eq(ownerChat), anyString());
+
+        Map<String, Object> leraStatus = send(leraH, HttpMethod.GET, "/api/v1/me/telegram", null).getBody();
+        assertThat(leraStatus).containsEntry("teamActivity", null);
     }
 
     // ---- helpers ----

@@ -62,16 +62,19 @@ public class TelegramService {
      * the 9:00 plan of the day, the reminder an hour before an event, and — the owner only, null for
      * everyone else — the 9:00 notice about client payments. {@code allClients} (owner only, null
      * for everyone else): notices about every client, or only those she is on the team of.
+     * {@code teamActivity} (owner only): what the team does with posts (new, sent to the client, published).
      */
     public record TelegramStatus(boolean available, boolean connected, String botUrl, boolean morningPlan,
-                                 boolean eventReminders, Boolean payments, Boolean allClients) {
+                                 boolean eventReminders, Boolean payments, Boolean allClients,
+                                 Boolean teamActivity) {
     }
 
     /**
      * What «Сповіщення в Telegram» saves; {@code payments} and {@code allClients} (every client, or
      * only those the owner is on) are the owner's alone and ignored for anyone else, or when absent.
      */
-    public record TelegramNotices(boolean morningPlan, boolean eventReminders, Boolean payments, Boolean allClients) {
+    public record TelegramNotices(boolean morningPlan, boolean eventReminders, Boolean payments, Boolean allClients,
+                                  Boolean teamActivity) {
     }
 
     public record TelegramLink(String url) {
@@ -104,6 +107,9 @@ public class TelegramService {
         if (ownsAccount(account) && request.allClients() != null) {
             account.setTgAllClients(request.allClients());
         }
+        if (ownsAccount(account) && request.teamActivity() != null) {
+            account.setTgTeamActivity(request.teamActivity());
+        }
         return statusOf(account);
     }
 
@@ -111,7 +117,8 @@ public class TelegramService {
         return new TelegramStatus(available(), account.getTelegramChatId() != null, botUrl(),
                 account.isTgMorningPlan(), account.isTgEventReminders(),
                 ownsAccount(account) ? account.isTgPayments() : null,
-                ownsAccount(account) ? account.isTgAllClients() : null);
+                ownsAccount(account) ? account.isTgAllClients() : null,
+                ownsAccount(account) ? account.isTgTeamActivity() : null);
     }
 
     private static boolean ownsAccount(UserAccount account) {
