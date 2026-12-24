@@ -1,5 +1,11 @@
 package com.frilanceos.backend.dashboard;
 
+import com.frilanceos.backend.auth.UserAccountRepository;
+
+import com.frilanceos.backend.auth.UserAccount;
+
+import com.frilanceos.backend.common.security.JwtService;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.frilanceos.backend.auth.AccessLevel;
@@ -60,6 +66,12 @@ class DashboardOverviewIntegrationTest {
         registry.add("spring.datasource.username", postgres::getUsername);
         registry.add("spring.datasource.password", postgres::getPassword);
     }
+
+    @Autowired
+    private JwtService jwtService;
+
+    @Autowired
+    private UserAccountRepository userAccountRepository;
 
     @LocalServerPort
     private int port;
@@ -264,6 +276,28 @@ class DashboardOverviewIntegrationTest {
 
         assertThat(overview.financeSummary().scope()).isEqualTo("AGENCY");
         assertThat(overview.financeSummary().rows()).hasSize(3);
+    }
+
+    /** Diana, Dec 24: the load showed 0 clients for everyone though she had staffed them. */
+    @Test
+    void teamLoadCountsTheClientsEachPersonIsStaffedOn() {
+        AuthResponse owner = registerOwner();
+        inviteMember(owner, Role.SMM, fullEverywhere());
+        inviteMember(owner, Role.SMM, fullEverywhere());
+        UUID tenant = jwtService.parse(owner.accessToken()).userId();
+        List<UserAccount> team = userAccountRepository.findByAgencyOwnerId(tenant);
+        UUID busy = team.get(0).getId();
+        UUID calm = team.get(1).getId();
+        for (List<UUID> staff : List.of(List.of(busy), List.of(busy, calm), List.of(busy))) {
+            restTemplate.exchange(url("/api/v1/clients"), HttpMethod.POST, new HttpEntity<>(Map.of(
+                    "name", "Клієнт " + UUID.randomUUID(), "status", "ACTIVE", "contactName", "Олена",
+                    "contactPhone", "+380000000000", "contactEmail", "c@example.com",
+                    "assigneeIds", staff.stream().map(UUID::toString).toList()), bearer(owner.accessToken())), Map.class);
+        }
+
+        List<DashboardOverviewResponse.TeamMemberDto> load = overviewFor(owner).teamWorkload();
+        assertThat(load).extracting(DashboardOverviewResponse.TeamMemberDto::clientCount).containsExactly(3, 1);
+        assertThat(load).extracting(DashboardOverviewResponse.TeamMemberDto::loadPercent).containsExactly(100, 33);
     }
 
     /** Team load is the owner's; the team sees their own tasks, not each other's load. */

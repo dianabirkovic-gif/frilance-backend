@@ -1,5 +1,9 @@
 package com.frilanceos.backend.dashboard;
 
+import com.frilanceos.backend.clients.ClientAssigneeRepository;
+
+import com.frilanceos.backend.clients.ClientAssignee;
+
 import com.frilanceos.backend.contentplan.PostType;
 import com.frilanceos.backend.contentplan.AgencyCheckService;
 import com.frilanceos.backend.ledger.ManualEventService;
@@ -96,6 +100,7 @@ public class DashboardService {
     private final TargetTaskRepository targetTaskRepository;
     private final UserAccountRepository userAccountRepository;
     private final AgencyCheckService agencyCheck;
+    private final ClientAssigneeRepository clientAssigneeRepository;
 
     public DashboardService(ClientRepository clientRepository,
                              PostRepository postRepository,
@@ -108,8 +113,10 @@ public class DashboardService {
                              TargetTaskRepository targetTaskRepository,
                              ClientWorkService clientWorkService,
                              UserAccountRepository userAccountRepository,
-                             AgencyCheckService agencyCheck) {
+                             AgencyCheckService agencyCheck,
+                             ClientAssigneeRepository clientAssigneeRepository) {
         this.agencyCheck = agencyCheck;
+        this.clientAssigneeRepository = clientAssigneeRepository;
         this.clientWorkService = clientWorkService;
         this.userAccountRepository = userAccountRepository;
         this.clientRepository = clientRepository;
@@ -555,11 +562,24 @@ public class DashboardService {
         return Math.min(100, Math.max(0, percent));
     }
 
+    /**
+     * How many clients each person on the team is staffed on, counted from the clients themselves
+     * (Diana, Dec 24: the stored figures were never updated and showed 0 for everyone). Archived
+     * clients don't count. Until each person has a norm, the bar is measured against whoever has the
+     * most clients right now.
+     */
     private List<TeamMemberDto> buildTeamWorkload(UUID tenantId) {
+        List<Client> clients = clientRepository.findByOwnerId(tenantId).stream()
+                .filter(client -> client.getStatus() != ClientStatus.ARCHIVED)
+                .toList();
+        Map<UUID, Long> clientsPerPerson = clients.isEmpty() ? Map.of()
+                : clientAssigneeRepository.findByOwnerIdAndClientIdIn(tenantId,
+                                clients.stream().map(Client::getId).toList()).stream()
+                        .collect(Collectors.groupingBy(ClientAssignee::getUserId, Collectors.counting()));
         List<TeamMember> rows = teamMemberRepository.findByOwnerIdOrderByLoadPercentDesc(tenantId);
         List<TeamMemberDto> members = new ArrayList<>(rows.stream()
-                .map(member -> new TeamMemberDto(
-                        member.getName(), member.getRole().name(), member.getLoadPercent(), member.getClientCount()))
+                .map(member -> new TeamMemberDto(member.getName(), member.getRole().name(), 0,
+                        member.getUserId() == null ? 0 : clientsPerPerson.getOrDefault(member.getUserId(), 0L).intValue()))
                 .toList());
         // Anyone on the team whose workload row is missing (moved in from an
         // older agency, say) still belongs on the card, with nothing on them yet.
@@ -568,9 +588,15 @@ public class DashboardService {
         userAccountRepository.findByAgencyOwnerId(tenantId).stream()
                 .filter(account -> account.getStatus() != UserStatus.DEACTIVATED)
                 .filter(account -> !withRow.contains(account.getId()) && !rowNames.contains(account.getFullName()))
-                .forEach(account -> members.add(new TeamMemberDto(
-                        account.getFullName(), account.getRole().name(), 0, 0)));
-        return members.stream().limit(4).toList();
+                .forEach(account -> members.add(new TeamMemberDto(account.getFullName(), account.getRole().name(), 0,
+                        clientsPerPerson.getOrDefault(account.getId(), 0L).intValue())));
+        int most = members.stream().mapToInt(TeamMemberDto::clientCount).max().orElse(0);
+        return members.stream()
+                .map(member -> new TeamMemberDto(member.name(), member.role(),
+                        most == 0 ? 0 : Math.round(member.clientCount() * 100f / most), member.clientCount()))
+                .sorted(Comparator.comparingInt(TeamMemberDto::clientCount).reversed())
+                .limit(4)
+                .toList();
     }
 
     /**
