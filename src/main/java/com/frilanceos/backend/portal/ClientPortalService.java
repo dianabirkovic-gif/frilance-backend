@@ -264,7 +264,7 @@ public class ClientPortalService {
         if (!link.canRequest()) {
             throw ApiException.forbidden("This link can't send requests").withCode("PORTAL_NO_REQUESTS");
         }
-        return clientWorkService.createFromCabinet(link.getOwnerId(), client, request, who(link));
+        return clientWorkService.createFromCabinet(link.getOwnerId(), client, request, who(link), link.getId());
     }
 
     /**

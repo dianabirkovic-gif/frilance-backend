@@ -230,6 +230,7 @@ public class ContentPlanService {
                 approve ? PostAgencyCheck.Decision.APPROVED : PostAgencyCheck.Decision.RETURNED, comment,
                 currentUser.getUserId(), checkerName, java.time.Instant.now()));
         if (approve) {
+            events.publishEvent(new PostAwaitingClientEvent(post.getOwnerId(), post.getId()));
             announceTeamActivity(currentUser, post, TeamActivityEvents.Kind.SENT_TO_CLIENT);
         }
         events.publishEvent(new ContentCheckEvents.Checked(post.getOwnerId(), post.getId(), post.getType(),
@@ -278,6 +279,7 @@ public class ContentPlanService {
 
     private void announceIfSentForCheck(SecurityUser currentUser, Post post, PostStatus before) {
         if (post.getStatus() != before && post.getStatus() == PostStatus.REVIEW) {
+            events.publishEvent(new PostAwaitingClientEvent(post.getOwnerId(), post.getId()));
             announceTeamActivity(currentUser, post, TeamActivityEvents.Kind.SENT_TO_CLIENT);
         } else if (post.getStatus() != before && post.getStatus() == PostStatus.PUBLISHED) {
             announceTeamActivity(currentUser, post, TeamActivityEvents.Kind.PUBLISHED);

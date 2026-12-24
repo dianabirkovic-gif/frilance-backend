@@ -75,7 +75,12 @@ public class ClientWorkService {
                 .filter(candidate -> candidate.getOwnerId().equals(tenantId))
                 .orElseThrow(() -> ApiException.notFound("Request not found"));
         clientVisibility.findVisibleOrThrow(currentUser, request.getClientId());
+        boolean done = update.status() == ClientRequestStatus.DONE && request.getStatus() != ClientRequestStatus.DONE;
         request.moveTo(update.status(), Instant.now(clock));
+        if (done) {
+            events.publishEvent(new RequestDoneEvent(tenantId, request.getClientId(), request.getTitle(),
+                    request.getRequestedByLink()));
+        }
         return toDto(request);
     }
 
@@ -126,6 +131,13 @@ public class ClientWorkService {
     /** {@code who}: the person in the cabinet who sent it, e.g. "Олена, адміністратор"; null when unknown. */
     @Transactional
     public ClientRequestDto createFromCabinet(UUID tenantId, Client client, NewClientRequest request, String who) {
+        return createFromCabinet(tenantId, client, request, who, null);
+    }
+
+    /** {@code linkId}: the cabinet link that sent it, so «готово» reaches that person in Telegram. */
+    @Transactional
+    public ClientRequestDto createFromCabinet(UUID tenantId, Client client, NewClientRequest request, String who,
+                                              UUID linkId) {
         String title = request.title() == null ? "" : request.title().strip();
         if (title.isEmpty()) {
             throw ApiException.badRequest("Say what you need").withCode("REQUEST_TITLE_REQUIRED");
@@ -138,6 +150,7 @@ public class ClientWorkService {
         ClientRequest fresh = new ClientRequest(tenantId, client.getId(), title, details,
                 request.urgent(), Instant.now(clock));
         fresh.requestedBy(who);
+        fresh.requestedByLink(linkId);
         ClientRequest saved = requestRepository.save(fresh);
         events.publishEvent(new ClientRequestEvent(tenantId, client.getId(), client.getName(), title, details,
                 request.urgent(), who));

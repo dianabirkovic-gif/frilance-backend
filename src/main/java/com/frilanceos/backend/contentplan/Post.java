@@ -106,6 +106,10 @@ public class Post extends TenantScopedEntity {
     @Column(name = "client_decided_by")
     private String clientDecidedBy;
 
+    /** When it last went to the client for approval; null while it is not waiting for them. */
+    @Column(name = "review_since")
+    private Instant reviewSince;
+
     /**
      * Pictures and videos, read-only from here: {@link PostMediaService} adds
      * and removes rows on their own, and the rows go with the post
@@ -135,6 +139,7 @@ public class Post extends TenantScopedEntity {
         this.title = title;
         this.scheduledDate = scheduledDate;
         this.status = status;
+        this.reviewSince = status == PostStatus.REVIEW ? Instant.now() : null;
         this.authorId = authorId;
         this.authorName = authorName;
         this.note = note;
@@ -218,6 +223,9 @@ public class Post extends TenantScopedEntity {
             this.clientComment = null;
             this.clientDecidedAt = null;
             this.clientDecidedBy = null;
+            this.reviewSince = Instant.now();
+        } else if (status != PostStatus.REVIEW) {
+            this.reviewSince = null;
         }
         this.status = status;
         if (status != PostStatus.PUBLISHED) {
@@ -252,6 +260,10 @@ public class Post extends TenantScopedEntity {
      * back to DRAFT, where the team picks it up and the client stops seeing it
      * until it is sent for approval again.
      */
+    public Instant getReviewSince() {
+        return reviewSince;
+    }
+
     public String getClientDecidedBy() {
         return clientDecidedBy;
     }

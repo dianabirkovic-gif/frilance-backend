@@ -16,4 +16,10 @@ public interface ClientPortalLinkRepository extends JpaRepository<ClientPortalLi
     long countByOwnerIdAndClientId(UUID ownerId, UUID clientId);
 
     long countByOwnerId(UUID ownerId);
+
+    Optional<ClientPortalLink> findByTelegramLinkCode(String code);
+
+    List<ClientPortalLink> findByTelegramChatId(Long chatId);
+
+    List<ClientPortalLink> findByTelegramChatIdNotNull();
 }

@@ -56,6 +56,18 @@ public class ClientRequest extends TenantScopedEntity {
         this.createdAt = createdAt;
     }
 
+    /** The cabinet link that sent it; null for older requests. */
+    @Column(name = "requested_by_link")
+    private UUID requestedByLink;
+
+    public void requestedByLink(UUID linkId) {
+        this.requestedByLink = linkId;
+    }
+
+    public UUID getRequestedByLink() {
+        return requestedByLink;
+    }
+
     public void requestedBy(String who) {
         this.requestedBy = who;
     }

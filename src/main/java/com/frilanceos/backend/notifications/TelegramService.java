@@ -1,5 +1,9 @@
 package com.frilanceos.backend.notifications;
 
+import com.frilanceos.backend.portal.ClientPortalLink;
+import com.frilanceos.backend.portal.ClientPortalLinkRepository;
+import com.frilanceos.backend.portal.PortalTelegramService;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.frilanceos.backend.auth.UserAccount;
 import com.frilanceos.backend.auth.UserAccountRepository;
@@ -54,6 +58,9 @@ public class TelegramService {
     static final String FEEDBACK_TOO_SHORT_TEXT = "Напиши, будь ласка, трохи докладніше: хоча б 20 символів."
             + " Надішли відгук ще раз наступним повідомленням.";
     static final String FEEDBACK_LIMIT_TEXT = "Сьогодні відгуків уже забагато. Спробуй, будь ласка, завтра.";
+    static final String CLIENT_CONNECTED_TEXT = "Готово! Сюди приходитимуть сповіщення з вашого кабінету:"
+            + " новий контент на погодження, нагадування і виконані запити. Вимкнути можна в кабінеті або командою /stop.";
+    static final String CLIENT_HELLO_TEXT = "Сюди приходять сповіщення з вашого кабінету у Vedy. Вимкнути: /stop.";
     static final String STOPPED_TEXT = "Сповіщення вимкнено. Увімкнути знову можна в Налаштуваннях на сайті.";
 
     /**
@@ -81,13 +88,15 @@ public class TelegramService {
     }
 
     private final UserAccountRepository userAccountRepository;
+    private final ClientPortalLinkRepository portalLinkRepository;
     private final TelegramClient telegram;
     private final SubscriptionService subscriptionService;
     private final Clock clock;
 
-    public TelegramService(UserAccountRepository userAccountRepository, TelegramClient telegram,
-                           SubscriptionService subscriptionService) {
+    public TelegramService(UserAccountRepository userAccountRepository, ClientPortalLinkRepository portalLinkRepository,
+                           TelegramClient telegram, SubscriptionService subscriptionService) {
         this.userAccountRepository = userAccountRepository;
+        this.portalLinkRepository = portalLinkRepository;
         this.telegram = telegram;
         this.subscriptionService = subscriptionService;
         this.clock = Clock.systemUTC();
@@ -168,6 +177,7 @@ public class TelegramService {
         } else if ("/stop".equals(command)) {
             List<UserAccount> accounts = userAccountRepository.findByTelegramChatId(chatId);
             accounts.forEach(UserAccount::disconnectTelegram);
+            portalLinkRepository.findByTelegramChatId(chatId).forEach(ClientPortalLink::disconnectTelegram);
             reply = STOPPED_TEXT;
         } else if ("/feedback".equals(command)) {
             reply = feedbackCommand(chatId, rest);
@@ -194,7 +204,10 @@ public class TelegramService {
     }
 
     private String hello(long chatId) {
-        return connectedAccount(chatId).isPresent() ? HELLO_CONNECTED_TEXT : HELLO_TEXT;
+        if (connectedAccount(chatId).isPresent()) {
+            return HELLO_CONNECTED_TEXT;
+        }
+        return portalLinkRepository.findByTelegramChatId(chatId).isEmpty() ? HELLO_TEXT : CLIENT_HELLO_TEXT;
     }
 
     private String feedbackCommand(long chatId, String review) {
@@ -247,6 +260,15 @@ public class TelegramService {
     private String connect(String code, long chatId) {
         if (code.length() > 64) {
             return EXPIRED_TEXT;
+        }
+        if (code.startsWith(PortalTelegramService.CODE_PREFIX)) {
+            Optional<ClientPortalLink> link = portalLinkRepository.findByTelegramLinkCode(code)
+                    .filter(candidate -> candidate.getTelegramLinkExpiresAt() != null
+                            && candidate.getTelegramLinkExpiresAt().isAfter(Instant.now(clock)));
+            if (link.isPresent()) {
+                link.get().connectTelegram(chatId);
+                return CLIENT_CONNECTED_TEXT;
+            }
         }
         return userAccountRepository.findByTelegramLinkCode(code)
                 .filter(account -> account.getTelegramLinkExpiresAt() != null

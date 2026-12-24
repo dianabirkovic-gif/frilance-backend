@@ -61,6 +61,16 @@ public class ClientPortalLink extends TenantScopedEntity {
     @Column(name = "can_request", nullable = false)
     private boolean canRequest = true;
 
+    /** This person's Telegram chat for cabinet notices; null until they connect the bot. */
+    @Column(name = "tg_chat_id")
+    private Long telegramChatId;
+
+    @Column(name = "tg_link_code", length = 64)
+    private String telegramLinkCode;
+
+    @Column(name = "tg_link_expires_at")
+    private Instant telegramLinkExpiresAt;
+
     protected ClientPortalLink() {
     }
 
@@ -144,9 +154,42 @@ public class ClientPortalLink extends TenantScopedEntity {
         this.canRequest = request;
     }
 
-    /** A new address for the same person: the old one stops working at once. */
+    /**
+     * A new address for the same person: the old one stops working at once. Telegram is cut off
+     * too, since notices carry the address and whoever connected through the old one may be gone.
+     */
     public void renew(String newToken, Instant at) {
         this.token = newToken;
         this.createdAt = at;
+        disconnectTelegram();
+    }
+
+    public Long getTelegramChatId() {
+        return telegramChatId;
+    }
+
+    public String getTelegramLinkCode() {
+        return telegramLinkCode;
+    }
+
+    public Instant getTelegramLinkExpiresAt() {
+        return telegramLinkExpiresAt;
+    }
+
+    public void startTelegramLink(String code, Instant expiresAt) {
+        this.telegramLinkCode = code;
+        this.telegramLinkExpiresAt = expiresAt;
+    }
+
+    public void connectTelegram(long chatId) {
+        this.telegramChatId = chatId;
+        this.telegramLinkCode = null;
+        this.telegramLinkExpiresAt = null;
+    }
+
+    public void disconnectTelegram() {
+        this.telegramChatId = null;
+        this.telegramLinkCode = null;
+        this.telegramLinkExpiresAt = null;
     }
 }

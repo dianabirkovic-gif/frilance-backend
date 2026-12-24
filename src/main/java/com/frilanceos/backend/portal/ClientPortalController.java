@@ -28,9 +28,27 @@ import org.springframework.web.bind.annotation.RestController;
 public class ClientPortalController {
 
     private final ClientPortalService portalService;
+    private final PortalTelegramService telegramService;
 
-    public ClientPortalController(ClientPortalService portalService) {
+    public ClientPortalController(ClientPortalService portalService, PortalTelegramService telegramService) {
         this.portalService = portalService;
+        this.telegramService = telegramService;
+    }
+
+    /** «Сповіщення в Telegram» for this person: whether the bot is there and whether they connected it. */
+    @GetMapping("/telegram")
+    public ResponseEntity<PortalTelegramService.PortalTelegramStatus> telegram(@PathVariable String token) {
+        return ResponseEntity.ok(telegramService.status(token));
+    }
+
+    @PostMapping("/telegram/link")
+    public ResponseEntity<PortalTelegramService.PortalTelegramLink> telegramLink(@PathVariable String token) {
+        return ResponseEntity.ok(telegramService.start(token));
+    }
+
+    @org.springframework.web.bind.annotation.DeleteMapping("/telegram")
+    public ResponseEntity<PortalTelegramService.PortalTelegramStatus> telegramOff(@PathVariable String token) {
+        return ResponseEntity.ok(telegramService.disconnect(token));
     }
 
     @GetMapping
