@@ -146,6 +146,10 @@ public class UserAccount {
     @Column(name = "client_norm")
     private Integer clientNorm;
 
+    /** Owner's row only: FOP2, FOP3, FOP3_VAT or OTHER for the tax helper; null until chosen. */
+    @Column(name = "tax_status", length = 20)
+    private String taxStatus;
+
     /** «Перевірка в агенції» before the client sees content. Agency owner's row only; on by default. */
     @Column(name = "content_check", nullable = false)
     private boolean contentCheck = true;
@@ -305,6 +309,14 @@ public class UserAccount {
 
     public boolean isFirstStepsHidden() {
         return firstStepsHidden;
+    }
+
+    public String getTaxStatus() {
+        return taxStatus;
+    }
+
+    public void setTaxStatus(String taxStatus) {
+        this.taxStatus = taxStatus;
     }
 
     public Integer getClientNorm() {

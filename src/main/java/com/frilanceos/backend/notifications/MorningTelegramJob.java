@@ -66,14 +66,17 @@ public class MorningTelegramJob {
     private final DashboardService dashboardService;
     private final ProjectAudience audience;
     private final TelegramClient telegram;
+    private final com.frilanceos.backend.finance.TaxService taxService;
     private final String publicUrl;
     private final Clock clock;
 
     public MorningTelegramJob(UserAccountRepository userAccountRepository,
                               FinanceEntryRepository financeEntryRepository, AccessService accessService,
                               DashboardService dashboardService, ProjectAudience audience, TelegramClient telegram,
+                              com.frilanceos.backend.finance.TaxService taxService,
                               @Value("${app.public-url:}") String publicUrl,
                               @Value("${app.finance.reminder-zone:Europe/Kyiv}") String zone) {
+        this.taxService = taxService;
         this.userAccountRepository = userAccountRepository;
         this.financeEntryRepository = financeEntryRepository;
         this.accessService = accessService;
@@ -119,6 +122,10 @@ public class MorningTelegramJob {
                     List<FinanceEntry> due = invoices.getOrDefault(person.getId(), List.of());
                     if (!due.isEmpty()) {
                         messages.add(paymentsText(due, today));
+                    }
+                    String tax = taxService.reminderFor(person, today);
+                    if (tax != null) {
+                        messages.add(tax);
                     }
                 }
                 if (person.isTgMorningPlan()) {

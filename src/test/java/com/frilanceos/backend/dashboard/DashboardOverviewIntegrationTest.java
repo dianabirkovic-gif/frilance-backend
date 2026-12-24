@@ -308,6 +308,33 @@ class DashboardOverviewIntegrationTest {
                 .getStatusCode().value()).isEqualTo(403);
     }
 
+    /** The tax helper: a ФОП status makes the tax reserve its own sum of single tax, levy and ЄСВ. */
+    @Test
+    @SuppressWarnings("unchecked")
+    void aFopStatusWorksOutTheTaxReserve() {
+        AuthResponse owner = registerOwner();
+        restTemplate.exchange(url("/api/v1/finance/entries"), HttpMethod.POST, new HttpEntity<>(Map.of(
+                "type", "INCOME", "amount", 40000, "entryDate", java.time.LocalDate.now().toString(),
+                "title", "Оплата", "paymentMethod", "BANK_TRANSFER", "paymentStatus", "PAID"),
+                bearer(owner.accessToken())), String.class);
+
+        Map<String, Object> profile = restTemplate.exchange(url("/api/v1/finance/tax"), HttpMethod.PUT,
+                new HttpEntity<>(Map.of("status", "FOP3"), bearer(owner.accessToken())), Map.class).getBody();
+        java.math.BigDecimal expected = com.frilanceos.backend.finance.TaxRules.monthTax(
+                com.frilanceos.backend.finance.TaxRules.Status.FOP3, java.time.YearMonth.now(),
+                new java.math.BigDecimal("40000")).total();
+        assertThat(new java.math.BigDecimal(profile.get("total").toString())).isEqualByComparingTo(expected);
+        assertThat((List<Object>) profile.get("deadlines")).isNotEmpty();
+        assertThat(overviewFor(owner).financeSummary().rows().get(2).target()).isEqualByComparingTo(expected);
+
+        assertThat(restTemplate.exchange(url("/api/v1/finance/tax"), HttpMethod.PUT,
+                new HttpEntity<>(Map.of("status", "LLC"), bearer(owner.accessToken())), String.class)
+                .getStatusCode().value()).isEqualTo(400);
+        AuthResponse member = inviteMember(owner, Role.PROJECT_MANAGER, fullEverywhere());
+        assertThat(restTemplate.exchange(url("/api/v1/finance/tax"), HttpMethod.GET,
+                new HttpEntity<>(bearer(member.accessToken())), String.class).getStatusCode().value()).isEqualTo(403);
+    }
+
     /** Diana, Dec 24: the register grew forever, and an event half a year ahead sat on top. */
     @Test
     @SuppressWarnings("unchecked")

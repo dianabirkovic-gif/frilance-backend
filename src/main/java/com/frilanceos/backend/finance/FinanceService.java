@@ -65,6 +65,7 @@ public class FinanceService {
 
     private final FinanceEntryRepository financeEntryRepository;
     private final MonthlyGoalRepository monthlyGoalRepository;
+    private final TaxService taxService;
     private final ClientVisibility clientVisibility;
     private final AccessService accessService;
     private final UserAccountRepository userAccountRepository;
@@ -73,7 +74,9 @@ public class FinanceService {
                            MonthlyGoalRepository monthlyGoalRepository,
                            ClientVisibility clientVisibility,
                            AccessService accessService,
-                           UserAccountRepository userAccountRepository) {
+                           UserAccountRepository userAccountRepository,
+                           TaxService taxService) {
+        this.taxService = taxService;
         this.userAccountRepository = userAccountRepository;
         this.financeEntryRepository = financeEntryRepository;
         this.monthlyGoalRepository = monthlyGoalRepository;
@@ -376,10 +379,11 @@ public class FinanceService {
         BigDecimal previousExpenses = settledSum(previous, FinanceEntryType.EXPENSE)
                 .add(settledSum(previous, FinanceEntryType.PAYOUT));
 
-        BigDecimal taxReserveGoal = monthlyGoalRepository
-                .findFirstByOwnerIdAndGoalMonthLessThanEqualOrderByGoalMonthDesc(tenantId, month.toString())
-                .map(goal -> goal.taxReserveGoalFor(income))
-                .orElse(BigDecimal.ZERO);
+        BigDecimal taxReserveGoal = taxService.reserveFor(tenantId, month, income)
+                .orElseGet(() -> monthlyGoalRepository
+                        .findFirstByOwnerIdAndGoalMonthLessThanEqualOrderByGoalMonthDesc(tenantId, month.toString())
+                        .map(goal -> goal.taxReserveGoalFor(income))
+                        .orElse(BigDecimal.ZERO));
 
         List<FinanceEntry> receivable = overdue.stream()
                 .filter(entry -> entry.getType().isIncoming())

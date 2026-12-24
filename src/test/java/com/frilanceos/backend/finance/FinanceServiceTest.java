@@ -69,7 +69,7 @@ class FinanceServiceTest {
     void setUp() {
         financeService = new FinanceService(financeEntryRepository, monthlyGoalRepository,
                 new ClientVisibility(clientRepository, clientAssigneeRepository), accessService,
-                userAccountRepository);
+                userAccountRepository, new TaxService(org.mockito.Mockito.mock(UserAccountRepository.class), financeEntryRepository));
         TenantContext.set(tenantId, tenantId);
         when(accessService.accessFor(any())).thenReturn(
                 com.frilanceos.backend.auth.MemberAccess.uniform(com.frilanceos.backend.auth.AccessLevel.FULL));

@@ -105,6 +105,7 @@ public class DashboardService {
     private final UserAccountRepository userAccountRepository;
     private final AgencyCheckService agencyCheck;
     private final ClientAssigneeRepository clientAssigneeRepository;
+    private final com.frilanceos.backend.finance.TaxService taxService;
 
     public DashboardService(ClientRepository clientRepository,
                              PostRepository postRepository,
@@ -118,7 +119,9 @@ public class DashboardService {
                              ClientWorkService clientWorkService,
                              UserAccountRepository userAccountRepository,
                              AgencyCheckService agencyCheck,
-                             ClientAssigneeRepository clientAssigneeRepository) {
+                             ClientAssigneeRepository clientAssigneeRepository,
+                             com.frilanceos.backend.finance.TaxService taxService) {
+        this.taxService = taxService;
         this.agencyCheck = agencyCheck;
         this.clientAssigneeRepository = clientAssigneeRepository;
         this.clientWorkService = clientWorkService;
@@ -539,7 +542,8 @@ public class DashboardService {
                 .findFirstByOwnerIdAndGoalMonthLessThanEqualOrderByGoalMonthDesc(tenantId, month.toString())
                 .orElse(null);
         BigDecimal revenueGoal = goal != null ? goal.getRevenueGoal() : BigDecimal.ZERO;
-        BigDecimal taxReserveGoal = goal != null ? goal.taxReserveGoalFor(income) : BigDecimal.ZERO;
+        BigDecimal taxReserveGoal = taxService.reserveFor(tenantId, month, settledIncome(entries))
+                .orElse(goal != null ? goal.taxReserveGoalFor(income) : BigDecimal.ZERO);
 
         List<FinanceRowDto> rows = List.of(
                 new FinanceRowDto("Дохід", income, percentOf(income, revenueGoal), "brand",
@@ -554,6 +558,13 @@ public class DashboardService {
 
     private static BigDecimal positiveOrNull(BigDecimal value) {
         return value != null && value.signum() > 0 ? value : null;
+    }
+
+    private static BigDecimal settledIncome(List<FinanceEntry> entries) {
+        return entries.stream()
+                .filter(entry -> entry.getType() == FinanceEntryType.INCOME && entry.isSettled())
+                .map(FinanceEntry::getAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
     private BigDecimal sumByType(List<FinanceEntry> entries, FinanceEntryType type) {
