@@ -19,6 +19,16 @@ public final class ClientAttachmentsResponse {
     ) {
     }
 
+    public record ClientLinkDto(
+            String id,
+            String title,
+            String url,
+            String addedByName,
+            Instant createdAt,
+            boolean canDelete
+    ) {
+    }
+
     public record ClientFileDto(
             String id,
             String name,

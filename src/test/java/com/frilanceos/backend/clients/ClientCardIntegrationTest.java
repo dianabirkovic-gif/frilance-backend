@@ -1,5 +1,7 @@
 package com.frilanceos.backend.clients;
 
+import com.frilanceos.backend.clients.dto.ClientAttachmentsResponse;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.frilanceos.backend.auth.AccessLevel;
@@ -255,6 +257,44 @@ class ClientCardIntegrationTest {
         assertThat(exchange(notes + "/" + note.id(), HttpMethod.PUT, token(a), Map.of("body", "Оновлено"))
                 .getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(exchange(notes + "/" + note.id(), HttpMethod.DELETE, owner.accessToken(), null).getStatusCode())
+                .isEqualTo(HttpStatus.NO_CONTENT);
+    }
+
+    @Test
+    void namedLinksSitBesideTheFilesAndOnlyWebAddressesAreTaken() {
+        AuthResponse owner = registerOwner();
+        UserAccount a = member(tenantOf(owner), "Оксана", AccessLevel.FULL);
+        UserAccount b = member(tenantOf(owner), "Іван", AccessLevel.FULL);
+        ClientDetailDto client = createClient(owner, List.of(a, b), null);
+        String links = "/api/v1/clients/" + client.id() + "/links";
+
+        ClientAttachmentsResponse.ClientLinkDto brief = restTemplate.exchange(url(links), HttpMethod.POST,
+                new HttpEntity<>(Map.of("title", " Бриф ", "url", "https://docs.google.com/document/d/abc/edit"),
+                        bearer(token(a))), ClientAttachmentsResponse.ClientLinkDto.class).getBody();
+        assertThat(brief.title()).isEqualTo("Бриф");
+        assertThat(brief.url()).isEqualTo("https://docs.google.com/document/d/abc/edit");
+        assertThat(brief.addedByName()).isEqualTo("Оксана");
+
+        // No title: the site's name; no scheme: https.
+        ClientAttachmentsResponse.ClientLinkDto photos = restTemplate.exchange(url(links), HttpMethod.POST,
+                new HttpEntity<>(Map.of("url", "www.canva.com/design/xyz"), bearer(token(a))),
+                ClientAttachmentsResponse.ClientLinkDto.class).getBody();
+        assertThat(photos.title()).isEqualTo("canva.com");
+        assertThat(photos.url()).isEqualTo("https://www.canva.com/design/xyz");
+
+        for (String bad : List.of("javascript:alert(1)", "file:///etc/passwd", "ftp://x.com/a", "not a link",
+                "https://user:pass@example.com/")) {
+            assertThat(exchange(links, HttpMethod.POST, token(a), Map.of("title", "x", "url", bad)).getStatusCode())
+                    .as(bad).isEqualTo(HttpStatus.BAD_REQUEST);
+        }
+
+        ClientAttachmentsResponse.ClientLinkDto[] seenByB = restTemplate.exchange(url(links), HttpMethod.GET,
+                new HttpEntity<>(bearer(token(b))), ClientAttachmentsResponse.ClientLinkDto[].class).getBody();
+        assertThat(seenByB).hasSize(2);
+        assertThat(seenByB[0].canDelete()).isFalse();
+        assertThat(exchange(links + "/" + brief.id(), HttpMethod.DELETE, token(b), null).getStatusCode())
+                .isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(exchange(links + "/" + brief.id(), HttpMethod.DELETE, owner.accessToken(), null).getStatusCode())
                 .isEqualTo(HttpStatus.NO_CONTENT);
     }
 

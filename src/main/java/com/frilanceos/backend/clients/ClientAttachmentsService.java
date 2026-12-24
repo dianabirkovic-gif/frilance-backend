@@ -5,6 +5,7 @@ import com.frilanceos.backend.auth.AppSection;
 import com.frilanceos.backend.auth.RoleAccessPolicy;
 import com.frilanceos.backend.auth.UserAccountRepository;
 import com.frilanceos.backend.clients.dto.ClientAttachmentsResponse.ClientFileDto;
+import com.frilanceos.backend.clients.dto.ClientAttachmentsResponse.ClientLinkDto;
 import com.frilanceos.backend.clients.dto.ClientAttachmentsResponse.ClientNoteDto;
 import com.frilanceos.backend.common.exception.ApiException;
 import com.frilanceos.backend.common.security.SecurityUser;
@@ -72,6 +73,7 @@ public class ClientAttachmentsService {
     static final String FILE_TOO_LARGE_CODE = "FILE_TOO_LARGE";
 
     private final ClientNoteRepository noteRepository;
+    private final ClientLinkRepository linkRepository;
     private final ClientFileRepository fileRepository;
     private final ClientVisibility clientVisibility;
     private final AccessService accessService;
@@ -79,8 +81,10 @@ public class ClientAttachmentsService {
     private final FileStorage fileStorage;
 
     public ClientAttachmentsService(ClientNoteRepository noteRepository, ClientFileRepository fileRepository,
+                                     ClientLinkRepository linkRepository,
                                      ClientVisibility clientVisibility, AccessService accessService,
                                      UserAccountRepository userAccountRepository, FileStorage fileStorage) {
+        this.linkRepository = linkRepository;
         this.noteRepository = noteRepository;
         this.fileRepository = fileRepository;
         this.clientVisibility = clientVisibility;
@@ -126,6 +130,60 @@ public class ClientAttachmentsService {
             throw ApiException.forbidden("Only the author or the agency owner can change this note");
         }
         return note;
+    }
+
+    // ---- Links -------------------------------------------------------------
+
+    static final int MAX_LINKS = 200;
+
+    @Transactional(readOnly = true)
+    public List<ClientLinkDto> listLinks(SecurityUser currentUser, UUID clientId) {
+        Client client = visibleClientForReading(currentUser, clientId);
+        return linkRepository.findByOwnerIdAndClientIdOrderByCreatedAtDesc(client.getOwnerId(), client.getId())
+                .stream().map(link -> toDto(link, currentUser)).toList();
+    }
+
+    @Transactional
+    public ClientLinkDto addLink(SecurityUser currentUser, UUID clientId, String title, String url) {
+        Client client = visibleClientForWriting(currentUser, clientId);
+        java.net.URI uri = parseLink(url);
+        if (linkRepository.countByOwnerIdAndClientId(client.getOwnerId(), client.getId()) >= MAX_LINKS) {
+            throw ApiException.badRequest("Too many links").withCode("TOO_MANY_LINKS");
+        }
+        String name = title == null || title.isBlank() ? uri.getHost().replaceFirst("^www\\.", "") : title.strip();
+        ClientLink link = linkRepository.save(new ClientLink(client.getOwnerId(), client.getId(), name,
+                uri.toString(), currentUser.getUserId(), nameOf(currentUser)));
+        return toDto(link, currentUser);
+    }
+
+    @Transactional
+    public void deleteLink(SecurityUser currentUser, UUID clientId, UUID linkId) {
+        Client client = visibleClientForWriting(currentUser, clientId);
+        ClientLink link = linkRepository.findByOwnerIdAndClientIdAndId(client.getOwnerId(), client.getId(), linkId)
+                .orElseThrow(() -> ApiException.notFound("Link not found"));
+        if (!canModify(currentUser, link.getAddedById())) {
+            throw ApiException.forbidden("Only whoever added it or the agency owner can delete this link");
+        }
+        linkRepository.delete(link);
+    }
+
+    /** Only a web address: http or https with a host, nothing a browser would run or open locally. */
+    static java.net.URI parseLink(String raw) {
+        String value = raw == null ? "" : raw.strip();
+        if (!value.matches("(?i)^https?://.*")) {
+            value = "https://" + value;
+        }
+        try {
+            java.net.URI uri = new java.net.URI(value);
+            String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(java.util.Locale.ROOT);
+            if ((!scheme.equals("http") && !scheme.equals("https")) || uri.getHost() == null
+                    || !uri.getHost().contains(".") || uri.getUserInfo() != null) {
+                throw ApiException.badRequest("Not a web address").withCode("INVALID_LINK");
+            }
+            return uri;
+        } catch (java.net.URISyntaxException e) {
+            throw ApiException.badRequest("Not a web address").withCode("INVALID_LINK");
+        }
     }
 
     // ---- Files -------------------------------------------------------------
@@ -232,6 +290,11 @@ public class ClientAttachmentsService {
     private ClientNoteDto toDto(ClientNote note, SecurityUser currentUser) {
         return new ClientNoteDto(note.getId().toString(), note.getBody(), note.getAuthorName(),
                 note.getCreatedAt(), note.getUpdatedAt(), canModify(currentUser, note.getAuthorId()));
+    }
+
+    private ClientLinkDto toDto(ClientLink link, SecurityUser currentUser) {
+        return new ClientLinkDto(link.getId().toString(), link.getTitle(), link.getUrl(), link.getAddedByName(),
+                link.getCreatedAt(), canModify(currentUser, link.getAddedById()));
     }
 
     private ClientFileDto toDto(ClientFile file, SecurityUser currentUser) {

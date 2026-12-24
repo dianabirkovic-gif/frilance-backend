@@ -1,5 +1,6 @@
 package com.frilanceos.backend.clients;
 
+import com.frilanceos.backend.clients.dto.ClientAttachmentsResponse;
 import com.frilanceos.backend.clients.dto.ClientAttachmentsResponse.ClientFileDto;
 import com.frilanceos.backend.clients.dto.ClientAttachmentsResponse.ClientNoteDto;
 import com.frilanceos.backend.clients.dto.ClientNoteRequest;
@@ -56,6 +57,26 @@ public class ClientAttachmentsController {
     public ResponseEntity<Void> deleteNote(@AuthenticationPrincipal SecurityUser currentUser,
                                             @PathVariable UUID clientId, @PathVariable UUID noteId) {
         service.deleteNote(currentUser, clientId, noteId);
+        return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/links")
+    public List<ClientAttachmentsResponse.ClientLinkDto> listLinks(@AuthenticationPrincipal SecurityUser currentUser,
+                                                                    @PathVariable UUID clientId) {
+        return service.listLinks(currentUser, clientId);
+    }
+
+    @PostMapping("/links")
+    public ClientAttachmentsResponse.ClientLinkDto addLink(@AuthenticationPrincipal SecurityUser currentUser,
+                                                           @PathVariable UUID clientId,
+                                                           @Valid @RequestBody com.frilanceos.backend.clients.dto.ClientLinkRequest request) {
+        return service.addLink(currentUser, clientId, request.title(), request.url());
+    }
+
+    @DeleteMapping("/links/{linkId}")
+    public ResponseEntity<Void> deleteLink(@AuthenticationPrincipal SecurityUser currentUser,
+                                            @PathVariable UUID clientId, @PathVariable UUID linkId) {
+        service.deleteLink(currentUser, clientId, linkId);
         return ResponseEntity.noContent().build();
     }
 
