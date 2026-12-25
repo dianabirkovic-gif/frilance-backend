@@ -45,6 +45,19 @@ class TaxServiceTest {
     }
 
     @Test
+    void paidAQuarterAheadGroup2GetsOneReminderWithThreeMonths() {
+        when(entries.findByOwnerIdAndEntryDateBetween(eq(tenant), any(), any())).thenReturn(List.of());
+        List<TaxService.Deadline> due = service.deadlines(tenant, Status.FOP2, TaxService.Schedule.QUARTERLY,
+                LocalDate.of(2027, 1, 1), LocalDate.of(2027, 4, 30));
+        assertThat(due).extracting(TaxService.Deadline::date).containsExactly(
+                LocalDate.of(2027, 1, 20), LocalDate.of(2027, 1, 20), LocalDate.of(2027, 3, 1),
+                LocalDate.of(2027, 4, 20), LocalDate.of(2027, 4, 20));
+        assertThat(due.get(0).what()).isEqualTo("Єдиний податок і військовий збір за 1 квартал 2027 наперед");
+        assertThat(due.get(0).amount()).isEqualByComparingTo("8591.40");
+        assertThat(due.get(1).what()).isEqualTo("ЄСВ за 1 квартал 2027 наперед");
+    }
+
+    @Test
     void remindsFiveDaysAheadWithTheAmount() {
         UserAccount owner = mock(UserAccount.class);
         when(owner.getId()).thenReturn(tenant);

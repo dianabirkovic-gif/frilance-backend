@@ -325,6 +325,11 @@ class DashboardOverviewIntegrationTest {
                 new java.math.BigDecimal("40000")).total();
         assertThat(new java.math.BigDecimal(profile.get("total").toString())).isEqualByComparingTo(expected);
         assertThat((List<Object>) profile.get("deadlines")).isNotEmpty();
+        assertThat(profile.get("schedule")).isEqualTo("MONTHLY");
+        Map<String, Object> quarterly = restTemplate.exchange(url("/api/v1/finance/tax"), HttpMethod.PUT,
+                new HttpEntity<>(Map.of("status", "FOP3", "schedule", "QUARTERLY"), bearer(owner.accessToken())),
+                Map.class).getBody();
+        assertThat(quarterly.get("schedule")).isEqualTo("QUARTERLY");
         assertThat(overviewFor(owner).financeSummary().rows().get(2).target()).isEqualByComparingTo(expected);
 
         assertThat(restTemplate.exchange(url("/api/v1/finance/tax"), HttpMethod.PUT,

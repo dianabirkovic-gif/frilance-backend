@@ -42,7 +42,10 @@ public class TaxService {
     public record Deadline(LocalDate date, String what, BigDecimal amount) {
     }
 
-    public record TaxProfile(String status, BigDecimal singleTax, BigDecimal militaryLevy, BigDecimal esv,
+    /** How the owner pays: each month by its deadline, or a quarter in advance by the quarter's first deadline. */
+    public enum Schedule { MONTHLY, QUARTERLY }
+
+    public record TaxProfile(String status, String schedule, BigDecimal singleTax, BigDecimal militaryLevy, BigDecimal esv,
                              BigDecimal total, BigDecimal yearIncome, BigDecimal yearLimit, Integer limitPercent,
                              List<Deadline> deadlines) {
     }
@@ -61,8 +64,15 @@ public class TaxService {
     }
 
     @Transactional
-    public TaxProfile setStatus(SecurityUser currentUser, String status) {
+    public TaxProfile setStatus(SecurityUser currentUser, String status, String schedule) {
         UserAccount owner = ownerOf(currentUser);
+        if (schedule != null) {
+            try {
+                owner.setTaxSchedule(Schedule.valueOf(schedule).name());
+            } catch (IllegalArgumentException e) {
+                throw ApiException.badRequest("Unknown tax schedule");
+            }
+        }
         if (status != null) {
             try {
                 Status.valueOf(status);
@@ -85,10 +95,11 @@ public class TaxService {
     TaxProfile profileOf(UserAccount owner, LocalDate today) {
         Optional<Status> status = statusOf(owner);
         if (status.isEmpty()) {
-            return new TaxProfile(null, null, null, null, null, null, null, null, List.of());
+            return new TaxProfile(null, scheduleOf(owner).name(), null, null, null, null, null, null, null, List.of());
         }
         if (status.get() == Status.OTHER) {
-            return new TaxProfile(Status.OTHER.name(), null, null, null, null, null, null, null, List.of());
+            return new TaxProfile(Status.OTHER.name(), scheduleOf(owner).name(), null, null, null, null, null, null,
+                    null, List.of());
         }
         YearMonth month = YearMonth.from(today);
         BigDecimal monthIncome = settledIncome(owner.getId(), month.atDay(1), month.atEndOfMonth());
@@ -97,16 +108,38 @@ public class TaxService {
         BigDecimal limit = TaxRules.yearLimit(status.get(), today.getYear());
         Integer percent = limit == null || limit.signum() == 0 ? null
                 : yearIncome.multiply(BigDecimal.valueOf(100)).divide(limit, 0, RoundingMode.HALF_UP).intValue();
-        return new TaxProfile(status.get().name(), tax.singleTax(), tax.militaryLevy(), tax.esv(), tax.total(),
-                yearIncome, limit, percent, deadlines(owner.getId(), status.get(), today, today.plusDays(100)));
+        return new TaxProfile(status.get().name(), scheduleOf(owner).name(), tax.singleTax(), tax.militaryLevy(), tax.esv(), tax.total(),
+                yearIncome, limit, percent,
+                deadlines(owner.getId(), status.get(), scheduleOf(owner), today, today.plusDays(100)));
     }
 
     /** What falls due between {@code from} and {@code to}, soonest first. */
     List<Deadline> deadlines(UUID tenantId, Status status, LocalDate from, LocalDate to) {
+        return deadlines(tenantId, status, Schedule.MONTHLY, from, to);
+    }
+
+    /**
+     * Paid a quarter in advance, group 2's single tax and levy for the three months and the quarter's ЄСВ come
+     * as one payment by the 20th of the quarter's first month (the first month's own deadline), so one
+     * reminder covers them. Group 3's tax follows its declaration either way.
+     */
+    List<Deadline> deadlines(UUID tenantId, Status status, Schedule schedule, LocalDate from, LocalDate to) {
+        boolean quarterly = schedule == Schedule.QUARTERLY;
         List<Deadline> result = new ArrayList<>();
         for (YearMonth month = YearMonth.from(from).minusMonths(3); !month.atDay(1).isAfter(to);
                 month = month.plusMonths(1)) {
-            if (status == Status.FOP2) {
+            if (quarterly && month.getMonthValue() % 3 == 1) {
+                YearMonth last = month.plusMonths(2);
+                LocalDate date = TaxRules.workday(month.atDay(20));
+                if (status == Status.FOP2) {
+                    MonthTax tax = TaxRules.monthTax(status, month, BigDecimal.ZERO);
+                    result.add(new Deadline(date, "Єдиний податок і військовий збір за " + quarterName(last)
+                            + " наперед", tax.singleTax().add(tax.militaryLevy()).multiply(BigDecimal.valueOf(3))));
+                }
+                result.add(new Deadline(date, "ЄСВ за " + quarterName(last) + " наперед",
+                        TaxRules.quarterEsv(month.getYear())));
+            }
+            if (status == Status.FOP2 && !quarterly) {
                 MonthTax tax = TaxRules.monthTax(status, month, BigDecimal.ZERO);
                 result.add(new Deadline(TaxRules.workday(month.atDay(20)),
                         "Єдиний податок і військовий збір за " + monthName(month),
@@ -116,8 +149,10 @@ public class TaxService {
                 // The quarter ending with this month.
                 YearMonth first = month.minusMonths(2);
                 LocalDate end = month.atEndOfMonth();
-                result.add(new Deadline(TaxRules.workday(month.plusMonths(1).atDay(20)),
-                        "ЄСВ за " + quarterName(month), TaxRules.quarterEsv(month.getYear())));
+                if (!quarterly) {
+                    result.add(new Deadline(TaxRules.workday(month.plusMonths(1).atDay(20)),
+                            "ЄСВ за " + quarterName(month), TaxRules.quarterEsv(month.getYear())));
+                }
                 if (status == Status.FOP3 || status == Status.FOP3_VAT) {
                     LocalDate declaration = TaxRules.workday(end.plusDays(40));
                     BigDecimal income = settledIncome(tenantId, first.atDay(1), end);
@@ -151,7 +186,7 @@ public class TaxService {
             return null;
         }
         LocalDate target = today.plusDays(REMIND_DAYS_BEFORE);
-        List<Deadline> due = deadlines(owner.getId(), status.get(), target, target);
+        List<Deadline> due = deadlines(owner.getId(), status.get(), scheduleOf(owner), target, target);
         List<String> lines = new ArrayList<>();
         for (Deadline deadline : due) {
             lines.add("• " + deadline.what() + (deadline.amount() != null && deadline.amount().signum() > 0
@@ -183,6 +218,11 @@ public class TaxService {
                 .filter(entry -> entry.getType() == FinanceEntryType.INCOME && entry.isSettled())
                 .map(FinanceEntry::getAmount)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    private static Schedule scheduleOf(UserAccount owner) {
+        return owner != null && Schedule.QUARTERLY.name().equals(owner.getTaxSchedule())
+                ? Schedule.QUARTERLY : Schedule.MONTHLY;
     }
 
     private static Optional<Status> statusOf(UserAccount owner) {

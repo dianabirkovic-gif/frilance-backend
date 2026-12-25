@@ -11,7 +11,8 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 public class TaxController {
 
-    public record TaxStatusRequest(String status) {
+    /** {@code schedule} is MONTHLY or QUARTERLY; left out, the current one stays. */
+    public record TaxStatusRequest(String status, String schedule) {
     }
 
     private final TaxService taxService;
@@ -28,6 +29,6 @@ public class TaxController {
     @PutMapping("/api/v1/finance/tax")
     public TaxService.TaxProfile set(@AuthenticationPrincipal SecurityUser currentUser,
                                      @RequestBody TaxStatusRequest request) {
-        return taxService.setStatus(currentUser, request.status());
+        return taxService.setStatus(currentUser, request.status(), request.schedule());
     }
 }

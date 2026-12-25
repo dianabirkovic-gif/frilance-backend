@@ -150,6 +150,9 @@ public class UserAccount {
     @Column(name = "tax_status", length = 20)
     private String taxStatus;
 
+    @Column(name = "tax_schedule", length = 20)
+    private String taxSchedule;
+
     /** «Перевірка в агенції» before the client sees content. Agency owner's row only; on by default. */
     @Column(name = "content_check", nullable = false)
     private boolean contentCheck = true;
@@ -317,6 +320,14 @@ public class UserAccount {
 
     public void setTaxStatus(String taxStatus) {
         this.taxStatus = taxStatus;
+    }
+
+    public String getTaxSchedule() {
+        return taxSchedule;
+    }
+
+    public void setTaxSchedule(String taxSchedule) {
+        this.taxSchedule = taxSchedule;
     }
 
     public Integer getClientNorm() {
