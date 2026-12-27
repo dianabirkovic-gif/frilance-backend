@@ -75,11 +75,21 @@ public class ClientWorkService {
                 .filter(candidate -> candidate.getOwnerId().equals(tenantId))
                 .orElseThrow(() -> ApiException.notFound("Request not found"));
         clientVisibility.findVisibleOrThrow(currentUser, request.getClientId());
-        boolean done = update.status() == ClientRequestStatus.DONE && request.getStatus() != ClientRequestStatus.DONE;
-        request.moveTo(update.status(), Instant.now(clock));
-        if (done) {
+        Instant now = Instant.now(clock);
+        String reply = update.reply() != null ? update.reply() : request.getReply();
+        if (update.status() == ClientRequestStatus.DECLINED && (reply == null || reply.isBlank())) {
+            throw ApiException.badRequest("Say why the request can't be done").withCode("REQUEST_DECLINE_NEEDS_REPLY");
+        }
+        boolean finished = (update.status() == ClientRequestStatus.DONE || update.status() == ClientRequestStatus.DECLINED)
+                && request.getStatus() != update.status();
+        boolean answered = update.reply() != null && request.answer(update.reply(), now);
+        request.moveTo(update.status(), now);
+        // One notice per change: the new status carries the reply with it; a reply alone comes by itself.
+        if (finished || answered) {
+            RequestDoneEvent.Kind kind = !finished ? RequestDoneEvent.Kind.REPLY
+                    : update.status() == ClientRequestStatus.DONE ? RequestDoneEvent.Kind.DONE : RequestDoneEvent.Kind.DECLINED;
             events.publishEvent(new RequestDoneEvent(tenantId, request.getClientId(), request.getTitle(),
-                    request.getRequestedByLink()));
+                    request.getRequestedByLink(), kind, request.getReply()));
         }
         return toDto(request);
     }
@@ -173,6 +183,6 @@ public class ClientWorkService {
     static ClientRequestDto toDto(ClientRequest request) {
         return new ClientRequestDto(request.getId().toString(), request.getClientId().toString(), request.getTitle(),
                 request.getDetails(), request.isUrgent(), request.getStatus(), request.getCreatedAt(),
-                request.getDoneAt(), request.getRequestedBy());
+                request.getDoneAt(), request.getRequestedBy(), request.getReply(), request.getRepliedAt());
     }
 }

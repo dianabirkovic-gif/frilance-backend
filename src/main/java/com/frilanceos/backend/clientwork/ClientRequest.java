@@ -76,6 +76,31 @@ public class ClientRequest extends TenantScopedEntity {
         return requestedBy;
     }
 
+    @jakarta.persistence.Column(name = "reply")
+    private String reply;
+
+    @jakarta.persistence.Column(name = "replied_at")
+    private Instant repliedAt;
+
+    public String getReply() {
+        return reply;
+    }
+
+    public Instant getRepliedAt() {
+        return repliedAt;
+    }
+
+    /** The team's answer to the client; returns whether it changed. */
+    public boolean answer(String text, Instant now) {
+        String clean = text == null || text.isBlank() ? null : text.strip();
+        if (java.util.Objects.equals(clean, reply)) {
+            return false;
+        }
+        this.reply = clean;
+        this.repliedAt = clean == null ? null : now;
+        return clean != null;
+    }
+
     public void moveTo(ClientRequestStatus status, Instant now) {
         this.status = status;
         this.doneAt = status == ClientRequestStatus.DONE ? now : null;

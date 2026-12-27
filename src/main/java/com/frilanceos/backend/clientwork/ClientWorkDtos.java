@@ -14,7 +14,10 @@ public final class ClientWorkDtos {
     public record ClientRequestDto(String id, String clientId, String title, String details, boolean urgent,
                                    ClientRequestStatus status, Instant createdAt, Instant doneAt,
                                    /** Who on the client's side sent it, when the cabinet knows. */
-                                   String requestedBy) {
+                                   String requestedBy,
+                                   /** The team's answer, shown to the client too; null when none. */
+                                   String reply,
+                                   Instant repliedAt) {
     }
 
     /** From the cabinet's «Новий запит» form. */
@@ -22,7 +25,8 @@ public final class ClientWorkDtos {
                                    boolean urgent) {
     }
 
-    public record RequestStatusUpdate(@NotNull ClientRequestStatus status) {
+    /** {@code reply} left out keeps the current answer; blank clears it. DECLINED needs one. */
+    public record RequestStatusUpdate(@NotNull ClientRequestStatus status, @Size(max = 2000) String reply) {
     }
 
     /** {@code text} null or blank when nothing is written yet. */

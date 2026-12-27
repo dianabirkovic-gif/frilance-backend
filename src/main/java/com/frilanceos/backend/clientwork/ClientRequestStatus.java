@@ -4,5 +4,7 @@ package com.frilanceos.backend.clientwork;
 public enum ClientRequestStatus {
     NEW,
     IN_PROGRESS,
-    DONE
+    DONE,
+    /** «Не можемо виконати»: the team's reply says why (Diana, Dec 27). */
+    DECLINED
 }

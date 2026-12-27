@@ -87,7 +87,7 @@ public class ClientTelegramNotifier {
         linkRepository.findByOwnerIdAndClientIdOrderByCreatedAtAsc(event.tenantId(), event.clientId()).stream()
                 .filter(link -> link.getTelegramChatId() != null)
                 .filter(link -> event.linkId() == null ? link.canRequest() : link.getId().equals(event.linkId()))
-                .forEach(link -> send(link.getTelegramChatId(), doneText(event.title(), link)));
+                .forEach(link -> send(link.getTelegramChatId(), answerText(event, link)));
     }
 
     /** Once a day: what still waits for this person's approval since before today. */
@@ -150,6 +150,24 @@ public class ClientTelegramNotifier {
             text.append("\n…і ще ").append(posts.size() - LIST_LIMIT);
         }
         appendLink(text, link, "Погодити в кабінеті");
+        return text.toString();
+    }
+
+    String answerText(RequestDoneEvent event, ClientPortalLink link) {
+        if (event.kind() == RequestDoneEvent.Kind.DONE && event.reply() == null) {
+            return doneText(event.title(), link);
+        }
+        StringBuilder text = new StringBuilder(switch (event.kind()) {
+            case DONE -> "✅ Ваш запит виконано: «";
+            case DECLINED -> "🚫 Агенція не може виконати ваш запит «";
+            case REPLY -> "💬 Агенція відповіла на ваш запит «";
+        }).append(event.title()).append("»");
+        if (event.reply() != null) {
+            text.append(":\n\n").append(event.reply());
+        } else {
+            text.append('.');
+        }
+        appendLink(text, link, "Кабінет");
         return text.toString();
     }
 

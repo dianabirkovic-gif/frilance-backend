@@ -18,6 +18,7 @@ import com.frilanceos.backend.common.mail.OutgoingMail;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -148,6 +149,24 @@ class ClientTelegramIntegrationTest {
         send(team, HttpMethod.PATCH, "/api/v1/client-requests/" + requestId, Map.of("status", "DONE"));
         verify(telegram, timeout(5000)).sendMessage(eq(ihorChat), contains("Ваш запит виконано: «Змінити фото в шапці»"));
         verify(telegram, after(800).never()).sendMessage(eq(olenaChat), anyString());
+
+        // Diana, Dec 27: the team answers in words, and can say a request can't be done (with a reason).
+        String second = (String) send(nobody, HttpMethod.POST, "/api/v1/portal/" + managerToken + "/requests",
+                Map.of("title", "Зняти відео в офісі", "urgent", false)).getBody().get("id");
+        clearInvocations(telegram);
+        send(team, HttpMethod.PATCH, "/api/v1/client-requests/" + second,
+                Map.of("status", "IN_PROGRESS", "reply", "Знімемо в четвер"));
+        verify(telegram, timeout(5000)).sendMessage(eq(ihorChat),
+                contains("Агенція відповіла на ваш запит «Зняти відео в офісі»:\n\nЗнімемо в четвер"));
+        clearInvocations(telegram);
+        Map<String, Object> declined = send(team, HttpMethod.PATCH, "/api/v1/client-requests/" + second,
+                Map.of("status", "DECLINED", "reply", "Офіс закритий до 10 січня")).getBody();
+        assertThat(declined).containsEntry("status", "DECLINED").containsEntry("reply", "Офіс закритий до 10 січня");
+        verify(telegram, timeout(5000)).sendMessage(eq(ihorChat), contains("Агенція не може виконати ваш запит"));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> cabinet = (List<Map<String, Object>>) send(nobody, HttpMethod.GET,
+                "/api/v1/portal/" + managerToken, null).getBody().get("requests");
+        assertThat(cabinet).anySatisfy(item -> assertThat(item).containsEntry("reply", "Офіс закритий до 10 січня"));
 
         // /stop from Ігор's chat, and a new link for Олена: both stop hearing.
         telegramService.handleUpdate(json.readTree("{\"message\":{\"chat\":{\"id\":" + ihorChat

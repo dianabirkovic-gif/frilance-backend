@@ -291,6 +291,11 @@ class ClientPortalIntegrationTest {
         assertThat(today.get(0).get("title")).isEqualTo("Банер про пошук персоналу");
         assertThat(today.get(0).get("detail")).isEqualTo("URGENT");
 
+        // «Не можемо виконати» needs a reason.
+        ResponseEntity<Map> noReason = restTemplate.exchange(url("/api/v1/client-requests/" + requestId),
+                HttpMethod.PATCH, new HttpEntity<>(Map.of("status", "DECLINED"), headers), Map.class);
+        assertThat(noReason.getStatusCode().value()).isEqualTo(400);
+
         // Done: it leaves «На сьогодні», and the client sees where it stands.
         ResponseEntity<Map> done = restTemplate.exchange(url("/api/v1/client-requests/" + requestId),
                 HttpMethod.PATCH, new HttpEntity<>(Map.of("status", "DONE"), headers), Map.class);
