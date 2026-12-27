@@ -157,12 +157,12 @@ class ClientTelegramIntegrationTest {
         send(team, HttpMethod.PATCH, "/api/v1/client-requests/" + second,
                 Map.of("status", "IN_PROGRESS", "reply", "Знімемо в четвер"));
         verify(telegram, timeout(5000)).sendMessage(eq(ihorChat),
-                contains("Агенція відповіла на ваш запит «Зняти відео в офісі»:\n\nЗнімемо в четвер"));
+                contains("Відповідь на ваш запит «Зняти відео в офісі»:\n\nЗнімемо в четвер"));
         clearInvocations(telegram);
         Map<String, Object> declined = send(team, HttpMethod.PATCH, "/api/v1/client-requests/" + second,
                 Map.of("status", "DECLINED", "reply", "Офіс закритий до 10 січня")).getBody();
         assertThat(declined).containsEntry("status", "DECLINED").containsEntry("reply", "Офіс закритий до 10 січня");
-        verify(telegram, timeout(5000)).sendMessage(eq(ihorChat), contains("Агенція не може виконати ваш запит"));
+        verify(telegram, timeout(5000)).sendMessage(eq(ihorChat), contains("Не вийде виконати ваш запит"));
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> cabinet = (List<Map<String, Object>>) send(nobody, HttpMethod.GET,
                 "/api/v1/portal/" + managerToken, null).getBody().get("requests");

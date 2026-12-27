@@ -159,8 +159,8 @@ public class ClientTelegramNotifier {
         }
         StringBuilder text = new StringBuilder(switch (event.kind()) {
             case DONE -> "✅ Ваш запит виконано: «";
-            case DECLINED -> "🚫 Агенція не може виконати ваш запит «";
-            case REPLY -> "💬 Агенція відповіла на ваш запит «";
+            case DECLINED -> "🚫 Не вийде виконати ваш запит «";
+            case REPLY -> "💬 Відповідь на ваш запит «";
         }).append(event.title()).append("»");
         if (event.reply() != null) {
             text.append(":\n\n").append(event.reply());
