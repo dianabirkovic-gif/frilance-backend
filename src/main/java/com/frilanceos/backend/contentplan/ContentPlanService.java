@@ -193,6 +193,15 @@ public class ContentPlanService {
         return toDto(post);
     }
 
+    /** Drag and drop in the plan: the post keeps everything, its status and the client's answers included. */
+    @Transactional
+    public PostDto movePost(SecurityUser currentUser, UUID postId, com.frilanceos.backend.contentplan.dto.MovePostRequest request) {
+        accessService.requireEdit(currentUser, AppSection.CONTENT);
+        Post post = findVisibleOrThrow(currentUser, postId);
+        post.moveTo(request.scheduledDate());
+        return toDto(post);
+    }
+
     public record CheckRequest(String decision, String comment) {
     }
 

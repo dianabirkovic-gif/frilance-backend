@@ -198,6 +198,10 @@ public class Post extends TenantScopedEntity {
         }
     }
 
+    public void moveTo(LocalDate scheduledDate) {
+        this.scheduledDate = scheduledDate;
+    }
+
     public void update(UUID clientId, String clientName, PostType type, String title, LocalDate scheduledDate,
                        PostStatus status, String note) {
         this.clientId = clientId;

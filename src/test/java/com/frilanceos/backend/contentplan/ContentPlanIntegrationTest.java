@@ -373,6 +373,26 @@ class ContentPlanIntegrationTest {
     }
 
     @Test
+    void dragAndDropMovesOnlyTheDate() {
+        AuthResponse owner = registerAgencyOwner();
+        Client client = saveClient(tenantOf(owner), "Клієнт", null);
+        Post post = savePost(client, "Reels про послугу", dayThisMonth(8), PostStatus.REVIEW);
+        String moveUrl = url("/api/v1/content-plan/posts/" + post.getId() + "/date");
+
+        ResponseEntity<PostDto> moved = restTemplate.exchange(moveUrl, HttpMethod.PATCH,
+                new HttpEntity<>(Map.of("scheduledDate", dayThisMonth(12).toString()), bearer(owner.accessToken())),
+                PostDto.class);
+        assertThat(moved.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(moved.getBody().scheduledDate()).isEqualTo(dayThisMonth(12));
+        assertThat(moved.getBody().status()).isEqualTo("REVIEW");
+        assertThat(moved.getBody().title()).isEqualTo("Reels про послугу");
+
+        ResponseEntity<String> noDate = restTemplate.exchange(moveUrl, HttpMethod.PATCH,
+                new HttpEntity<>(Map.of(), bearer(owner.accessToken())), String.class);
+        assertThat(noDate.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+    }
+
+    @Test
     void onlyAPublishedPostCanBeRatedAndUnpublishingClearsTheRating() {
         AuthResponse owner = registerAgencyOwner();
         Client client = saveClient(tenantOf(owner), "Клієнт", null);

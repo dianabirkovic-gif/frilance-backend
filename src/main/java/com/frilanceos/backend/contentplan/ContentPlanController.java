@@ -60,6 +60,13 @@ public class ContentPlanController {
         return ResponseEntity.ok(contentPlanService.updateStatus(currentUser, id, request));
     }
 
+    @PatchMapping("/posts/{id}/date")
+    public ResponseEntity<PostDto> movePost(@AuthenticationPrincipal SecurityUser currentUser,
+                                            @PathVariable UUID id,
+                                            @Valid @RequestBody com.frilanceos.backend.contentplan.dto.MovePostRequest request) {
+        return ResponseEntity.ok(contentPlanService.movePost(currentUser, id, request));
+    }
+
     @PatchMapping("/posts/{id}/rating")
     public ResponseEntity<PostDto> updateRating(@AuthenticationPrincipal SecurityUser currentUser,
                                                  @PathVariable UUID id,
