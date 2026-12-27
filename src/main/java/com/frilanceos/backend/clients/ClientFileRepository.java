@@ -10,5 +10,7 @@ public interface ClientFileRepository extends JpaRepository<ClientFile, UUID> {
 
     List<ClientFile> findByOwnerIdAndClientIdOrderByCreatedAtDesc(UUID ownerId, UUID clientId);
 
+    void deleteByOwnerIdAndClientId(UUID ownerId, UUID clientId);
+
     Optional<ClientFile> findByOwnerIdAndClientIdAndId(UUID ownerId, UUID clientId, UUID id);
 }

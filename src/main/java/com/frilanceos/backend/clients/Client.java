@@ -39,6 +39,16 @@ public class Client extends TenantScopedEntity {
     @Column(name = "tariff_plan")
     private String tariffPlan;
 
+    /** When the client went to «Архів»; its posts and files are deleted 30 days later. */
+    @Column(name = "archived_at")
+    private Instant archivedAt;
+
+    @Column(name = "archive_warned_at")
+    private Instant archiveWarnedAt;
+
+    @Column(name = "archive_cleared_at")
+    private Instant archiveClearedAt;
+
     @Column(name = "cooperation_start_date")
     private LocalDate cooperationStartDate;
 
@@ -108,7 +118,7 @@ public class Client extends TenantScopedEntity {
         super(ownerId);
         this.name = name;
         this.niche = niche;
-        this.status = status;
+        changeStatus(status);
         this.tariffPlan = tariffPlan;
         this.cooperationStartDate = cooperationStartDate;
         this.serviceCost = serviceCost;
@@ -169,7 +179,7 @@ public class Client extends TenantScopedEntity {
                         String contactRole, String contactPhone, String contactEmail, ClientStage stage) {
         this.name = name;
         this.niche = niche;
-        this.status = status;
+        changeStatus(status);
         this.tariffPlan = tariffPlan;
         this.cooperationStartDate = cooperationStartDate;
         this.serviceCost = serviceCost;
@@ -230,7 +240,40 @@ public class Client extends TenantScopedEntity {
     }
 
     public void updateStatus(ClientStatus status) {
-        this.status = status;
+        changeStatus(status);
+    }
+
+    /** Going into the archive starts the 30 days; coming back out stops them. */
+    private void changeStatus(ClientStatus next) {
+        if (next == ClientStatus.ARCHIVED && this.status != ClientStatus.ARCHIVED) {
+            this.archivedAt = Instant.now();
+            this.archiveWarnedAt = null;
+            this.archiveClearedAt = null;
+        } else if (next != ClientStatus.ARCHIVED) {
+            this.archivedAt = null;
+            this.archiveWarnedAt = null;
+        }
+        this.status = next;
+    }
+
+    public Instant getArchivedAt() {
+        return archivedAt;
+    }
+
+    public Instant getArchiveWarnedAt() {
+        return archiveWarnedAt;
+    }
+
+    public Instant getArchiveClearedAt() {
+        return archiveClearedAt;
+    }
+
+    public void markArchiveWarned(Instant at) {
+        this.archiveWarnedAt = at;
+    }
+
+    public void markArchiveCleared(Instant at) {
+        this.archiveClearedAt = at;
     }
 
     /** Moves the client to the trash. It disappears from every read at once; nothing else is touched. */

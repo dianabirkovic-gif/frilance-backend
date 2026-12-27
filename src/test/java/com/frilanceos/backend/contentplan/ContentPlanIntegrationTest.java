@@ -118,6 +118,12 @@ class ContentPlanIntegrationTest {
         return headers;
     }
 
+    @Autowired
+    private com.frilanceos.backend.clients.ClientArchiveCleanup archiveCleanup;
+
+    @Autowired
+    private org.springframework.jdbc.core.JdbcTemplate jdbc;
+
     private UUID tenantOf(AuthResponse auth) {
         return jwtService.parse(auth.accessToken()).userId();
     }
@@ -370,6 +376,53 @@ class ContentPlanIntegrationTest {
 
         ContentPlanDto nextMonth = getPlan(owner.accessToken(), "?month=" + YearMonth.now().plusMonths(1)).getBody();
         assertThat(nextMonth.posts()).isEmpty();
+    }
+
+    /** Diana, Dec 27: an archived client loses its posts 30 days later, after a warning 7 days before. */
+    @Test
+    void anArchivedClientsPostsGoAfterThirtyDaysAndTheClientStays() {
+        AuthResponse owner = registerAgencyOwner();
+        Client gone = saveClient(tenantOf(owner), "Пішов", null, ClientStatus.ARCHIVED);
+        Client working = saveClient(tenantOf(owner), "Працює", null, ClientStatus.ACTIVE);
+        savePost(gone, "Старий пост", dayThisMonth(3), PostStatus.PUBLISHED);
+        savePost(working, "Живий пост", dayThisMonth(3), PostStatus.PUBLISHED);
+        assertThat(clientRepository.findById(gone.getId()).orElseThrow().getArchivedAt()).isNotNull();
+        assertThat(clientRepository.findById(working.getId()).orElseThrow().getArchivedAt()).isNull();
+
+        java.time.Instant now = java.time.Instant.now();
+        jdbc.update("UPDATE client SET archived_at = ? WHERE id = ?",
+                java.sql.Timestamp.from(now.minus(java.time.Duration.ofDays(24))), gone.getId());
+        assertThat(archiveCleanup.takeDueForWarning(now)).extracting(d -> d.clientName()).containsExactly("Пішов");
+        assertThat(archiveCleanup.takeDueForWarning(now)).isEmpty();
+        assertThat(archiveCleanup.clearExpired(now)).isZero();
+
+        jdbc.update("UPDATE client SET archived_at = ? WHERE id = ?",
+                java.sql.Timestamp.from(now.minus(java.time.Duration.ofDays(31))), gone.getId());
+        assertThat(archiveCleanup.clearExpired(now)).isEqualTo(1);
+
+        ContentPlanDto plan = getPlan(owner.accessToken(), "?month=" + YearMonth.now()).getBody();
+        assertThat(plan.posts()).extracting(PostDto::title).containsExactly("Живий пост");
+        Client after = clientRepository.findById(gone.getId()).orElseThrow();
+        assertThat(after.getArchiveClearedAt()).isNotNull();
+        assertThat(after.getName()).isEqualTo("Пішов");
+        assertThat(archiveCleanup.clearExpired(now)).isZero();
+    }
+
+    @Test
+    void bringingAClientBackFromTheArchiveStopsTheClock() {
+        AuthResponse owner = registerAgencyOwner();
+        Client client = saveClient(tenantOf(owner), "Повернувся", null, ClientStatus.ARCHIVED);
+        savePost(client, "Пост", dayThisMonth(3), PostStatus.PUBLISHED);
+        java.time.Instant now = java.time.Instant.now();
+        jdbc.update("UPDATE client SET archived_at = ? WHERE id = ?",
+                java.sql.Timestamp.from(now.minus(java.time.Duration.ofDays(31))), client.getId());
+
+        Client loaded = clientRepository.findById(client.getId()).orElseThrow();
+        loaded.updateStatus(ClientStatus.ACTIVE);
+        clientRepository.save(loaded);
+
+        assertThat(archiveCleanup.clearExpired(now)).isZero();
+        assertThat(getPlan(owner.accessToken(), "?month=" + YearMonth.now()).getBody().posts()).hasSize(1);
     }
 
     @Test

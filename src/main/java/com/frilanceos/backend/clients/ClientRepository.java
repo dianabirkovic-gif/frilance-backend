@@ -22,4 +22,7 @@ public interface ClientRepository extends JpaRepository<Client, UUID> {
     List<Client> findByOwnerIdAndIdIn(UUID ownerId, Collection<UUID> ids);
 
     long countByOwnerId(UUID ownerId);
+
+    /** The archive cleanup's daily read, across tenants: archived clients whose data is still kept. */
+    List<Client> findByStatusAndArchivedAtBeforeAndArchiveClearedAtIsNull(ClientStatus status, java.time.Instant before);
 }

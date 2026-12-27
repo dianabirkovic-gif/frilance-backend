@@ -10,6 +10,8 @@ public interface ClientLinkRepository extends JpaRepository<ClientLink, UUID> {
 
     List<ClientLink> findByOwnerIdAndClientIdOrderByCreatedAtDesc(UUID ownerId, UUID clientId);
 
+    void deleteByOwnerIdAndClientId(UUID ownerId, UUID clientId);
+
     Optional<ClientLink> findByOwnerIdAndClientIdAndId(UUID ownerId, UUID clientId, UUID id);
 
     long countByOwnerIdAndClientId(UUID ownerId, UUID clientId);

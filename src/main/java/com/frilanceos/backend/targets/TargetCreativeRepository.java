@@ -10,4 +10,6 @@ public interface TargetCreativeRepository extends JpaRepository<TargetCreative, 
     List<TargetCreative> findByOwnerIdAndClientIdInOrderByCreatedAtDesc(UUID ownerId, Collection<UUID> clientIds);
 
     List<TargetCreative> findByOwnerIdAndClientId(UUID ownerId, UUID clientId);
+
+    void deleteByOwnerIdAndClientId(UUID ownerId, UUID clientId);
 }

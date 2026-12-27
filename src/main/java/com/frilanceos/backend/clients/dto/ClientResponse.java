@@ -30,7 +30,11 @@ public final class ClientResponse {
             BigDecimal monthlyRevenue,
             /** {@code AGENCY} (the owner's whole picture) or {@code PERSONAL} (this member's pay from the client). */
             RevenueScope revenueScope,
-            String lastActivityLabel
+            String lastActivityLabel,
+            /** For a client in «Архів»: the day its posts and files are deleted; null otherwise. */
+            LocalDate dataDeletesOn,
+            /** True once that day has passed and they are gone. */
+            boolean dataCleared
     ) {
     }
 
@@ -56,7 +60,9 @@ public final class ClientResponse {
              */
             String tariffPlan,
             LocalDate cooperationStartDate,
-            BigDecimal serviceCost
+            BigDecimal serviceCost,
+            LocalDate dataDeletesOn,
+            boolean dataCleared
     ) {
     }
 

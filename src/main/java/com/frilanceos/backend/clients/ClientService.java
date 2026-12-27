@@ -267,7 +267,9 @@ public class ClientService {
                 nextPostLabel(client, today),
                 revenue.forClient(client),
                 revenue.scope(),
-                lastActivityLabel(client));
+                lastActivityLabel(client),
+                ClientArchiveCleanup.deletesOn(client),
+                client.getArchiveClearedAt() != null);
     }
 
     private ClientDetailDto toDetail(Client client, LocalDate today, Revenue revenue) {
@@ -299,7 +301,9 @@ public class ClientService {
                 activity,
                 ownerView ? client.getTariffPlan() : null,
                 ownerView ? client.getCooperationStartDate() : null,
-                ownerView ? client.getServiceCost() : null);
+                ownerView ? client.getServiceCost() : null,
+                ClientArchiveCleanup.deletesOn(client),
+                client.getArchiveClearedAt() != null);
     }
 
     /**
