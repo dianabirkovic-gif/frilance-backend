@@ -1,5 +1,7 @@
 package com.frilanceos.backend.portal;
 
+import com.frilanceos.backend.auth.UserAccountRepository;
+import com.frilanceos.backend.auth.UserStatus;
 import com.frilanceos.backend.common.exception.ApiException;
 import com.frilanceos.backend.notifications.TelegramClient;
 import java.security.SecureRandom;
@@ -29,10 +31,13 @@ public class PortalTelegramService {
     }
 
     private final ClientPortalLinkRepository linkRepository;
+    private final UserAccountRepository userAccountRepository;
     private final TelegramClient telegram;
 
-    public PortalTelegramService(ClientPortalLinkRepository linkRepository, TelegramClient telegram) {
+    public PortalTelegramService(ClientPortalLinkRepository linkRepository, TelegramClient telegram,
+                                 UserAccountRepository userAccountRepository) {
         this.linkRepository = linkRepository;
+        this.userAccountRepository = userAccountRepository;
         this.telegram = telegram;
     }
 
@@ -73,6 +78,8 @@ public class PortalTelegramService {
         if (token == null || token.length() < 20 || token.length() > 64) {
             throw ApiException.notFound("Link not found");
         }
-        return linkRepository.findByToken(token).orElseThrow(() -> ApiException.notFound("Link not found"));
+        return linkRepository.findByToken(token)
+                .filter(link -> !userAccountRepository.existsByIdAndStatus(link.getOwnerId(), UserStatus.DELETED))
+                .orElseThrow(() -> ApiException.notFound("Link not found"));
     }
 }

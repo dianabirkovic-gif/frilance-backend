@@ -15,6 +15,7 @@ import com.frilanceos.backend.auth.AccessService;
 import com.frilanceos.backend.auth.AppSection;
 import com.frilanceos.backend.auth.UserAccount;
 import com.frilanceos.backend.auth.UserAccountRepository;
+import com.frilanceos.backend.auth.UserStatus;
 import com.frilanceos.backend.clients.Client;
 import com.frilanceos.backend.clients.ClientRepository;
 import com.frilanceos.backend.clients.ClientVisibility;
@@ -370,7 +371,10 @@ public class ClientPortalService {
         if (token == null || token.length() < 20 || token.length() > 64) {
             throw ApiException.notFound("Link not found");
         }
-        return linkRepository.findByToken(token).orElseThrow(() -> ApiException.notFound("Link not found"));
+        return linkRepository.findByToken(token)
+                // An agency or freelancer who deleted their account takes their clients' cabinets with it.
+                .filter(link -> !userAccountRepository.existsByIdAndStatus(link.getOwnerId(), UserStatus.DELETED))
+                .orElseThrow(() -> ApiException.notFound("Link not found"));
     }
 
     private Client findClientOrThrow(ClientPortalLink link) {

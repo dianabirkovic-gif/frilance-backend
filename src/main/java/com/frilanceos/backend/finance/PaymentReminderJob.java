@@ -4,6 +4,7 @@ import com.frilanceos.backend.auth.AccessService;
 import com.frilanceos.backend.auth.AppSection;
 import com.frilanceos.backend.auth.UserAccount;
 import com.frilanceos.backend.auth.UserAccountRepository;
+import com.frilanceos.backend.auth.UserStatus;
 import com.frilanceos.backend.common.mail.OutgoingMail;
 import java.time.Clock;
 import java.time.LocalDate;
@@ -92,7 +93,8 @@ public class PaymentReminderJob {
         int sent = 0;
         for (Map.Entry<UUID, List<FinanceEntry>> tenant : byTenant.entrySet()) {
             UserAccount owner = userAccountRepository.findById(tenant.getKey()).orElse(null);
-            if (owner == null || !owner.isPaymentReminderEmails() || owner.getEmail() == null
+            if (owner == null || owner.getStatus() != UserStatus.ACTIVE || !owner.isPaymentReminderEmails()
+                    || owner.getEmail() == null
                     || accessService.disabledSectionsOf(tenant.getKey()).contains(AppSection.FINANCE)) {
                 continue;
             }

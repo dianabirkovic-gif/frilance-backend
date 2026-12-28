@@ -49,7 +49,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 // owner must see their team without signing in again. So the role
                 // and the agency come from the account as it is now, not the token.
                 var account = userAccountRepository.findById(parsed.userId()).orElse(null);
-                if (account == null || account.getStatus() == UserStatus.DEACTIVATED) {
+                if (account == null || account.getStatus() == UserStatus.DEACTIVATED
+                        || account.getStatus() == UserStatus.DELETED) {
                     SecurityContextHolder.clearContext();
                     response.sendError(HttpServletResponse.SC_UNAUTHORIZED, "Access closed");
                     return;
