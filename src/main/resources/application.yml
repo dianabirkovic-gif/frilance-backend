@@ -74,6 +74,10 @@ app:
     # How long a deleted client stays recoverable. After this the daily purge deletes it for good
     # (and its files from disk); until then «Відновити» brings it back exactly as it was.
     retention-days: ${TRASH_RETENTION_DAYS:30}
+  account:
+    # «Видалити акаунт»: the account closes at once; after this many days the daily purge deletes
+    # its data (terms §9 promises 30). Until then support can restore it.
+    retention-days: ${ACCOUNT_RETENTION_DAYS:30}
   storage:
     # Directory for uploaded files. In the container this is a mounted volume —
     # see the compose file; a path inside the image would vanish on redeploy.

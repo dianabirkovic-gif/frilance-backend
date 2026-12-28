@@ -127,7 +127,8 @@ public class ClientService {
         // accounts personally on a small team, so they are in the list too.
         Stream<UserAccount> owner = userAccountRepository.findById(tenantId).stream();
         return Stream.concat(owner, userAccountRepository.findByAgencyOwnerId(tenantId).stream())
-                .filter(account -> account.getStatus() != UserStatus.DEACTIVATED)
+                .filter(account -> account.getStatus() != UserStatus.DEACTIVATED
+                        && account.getStatus() != UserStatus.DELETED)
                 .filter(distinctById())
                 .sorted(Comparator.comparing(UserAccount::getFullName))
                 .map(this::toAssigneeDto)
@@ -327,7 +328,8 @@ public class ClientService {
         return assigneeIds.stream().distinct()
                 .map(id -> userAccountRepository.findById(id)
                         .filter(account -> account.tenantId().equals(tenantId))
-                        .filter(account -> account.getStatus() != UserStatus.DEACTIVATED)
+                        .filter(account -> account.getStatus() != UserStatus.DEACTIVATED
+                        && account.getStatus() != UserStatus.DELETED)
                         .orElseThrow(() -> ApiException.badRequest("Assignee is not a member of this team")))
                 .toList();
     }

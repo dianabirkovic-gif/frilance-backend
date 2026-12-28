@@ -169,6 +169,14 @@ public class UserAccount {
     @Column(name = "tg_team_activity", nullable = false)
     private boolean tgTeamActivity = true;
 
+    /** When the person deleted the account; the purge runs 30 days later. Null for a live account. */
+    @Column(name = "deleted_at")
+    private Instant deletedAt;
+
+    /** The address they signed in with, kept only until the purge (see {@link #markDeleted}). */
+    @Column(name = "deleted_email")
+    private String deletedEmail;
+
     protected UserAccount() {
     }
 
@@ -430,5 +438,42 @@ public class UserAccount {
         this.passwordHash = passwordHash;
         this.status = UserStatus.ACTIVE;
         this.inviteTokenHash = null;
+    }
+
+    /**
+     * «Видалити акаунт»: closed at once. The email column gets a placeholder so the address is
+     * free for a new registration and can no longer sign in or reset a password; the real one
+     * waits in {@code deleted_email} until the purge, in case the deletion was a mistake.
+     */
+    public void markDeleted(Instant now) {
+        this.deletedEmail = email;
+        this.email = "deleted-" + id + "@deleted.invalid";
+        this.status = UserStatus.DELETED;
+        this.deletedAt = now;
+        this.paymentReminderEmails = false;
+        this.inviteTokenHash = null;
+        disconnectTelegram();
+    }
+
+    /**
+     * The purge for a team member's account: posts, notes and finances of the agency keep
+     * pointing at this row, so the row stays, with nothing left in it that says who they were.
+     */
+    public void anonymize() {
+        this.deletedEmail = null;
+        this.fullName = "—";
+        this.passwordHash = "!deleted";
+        this.paymentDetails = null;
+        this.dashboardOrder = null;
+        this.taxStatus = null;
+        this.taxSchedule = null;
+    }
+
+    public Instant getDeletedAt() {
+        return deletedAt;
+    }
+
+    public String getDeletedEmail() {
+        return deletedEmail;
     }
 }

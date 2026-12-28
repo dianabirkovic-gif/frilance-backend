@@ -75,6 +75,8 @@ public class TeamService {
 
         UUID tenantId = TenantContext.currentTenantId();
         return userAccountRepository.findByAgencyOwnerId(tenantId).stream()
+                // Someone who deleted their own account has left; the roster is for people the owner manages.
+                .filter(user -> user.getStatus() != UserStatus.DELETED)
                 .map(this::toResponse)
                 .toList();
     }

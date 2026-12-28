@@ -1,5 +1,6 @@
 package com.frilanceos.backend.auth;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -41,4 +42,10 @@ public interface UserAccountRepository extends JpaRepository<UserAccount, UUID> 
      */
     Optional<UserAccount> findByIdAndAgencyOwnerId(UUID id, UUID agencyOwnerId);
 
+
+    /** True when this account was deleted — used to close an agency's client cabinets with it. */
+    boolean existsByIdAndStatus(UUID id, UserStatus status);
+
+    /** Deleted accounts whose 30 days are up and that still hold something to purge. */
+    List<UserAccount> findByStatusAndDeletedAtBeforeAndDeletedEmailIsNotNull(UserStatus status, Instant before);
 }

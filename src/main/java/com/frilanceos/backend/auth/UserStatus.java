@@ -14,5 +14,10 @@ public enum UserStatus {
      * issued before stops working on its next request. Everything the person filled in stays.
      * The owner can give access back ({@code TeamService#reactivate}).
      */
-    DEACTIVATED
+    DEACTIVATED,
+    /**
+     * The person deleted their account («Видалити акаунт», {@code AccountDeletionService}): it
+     * is closed at once, like {@link #DEACTIVATED}, and its data goes 30 days later.
+     */
+    DELETED
 }
