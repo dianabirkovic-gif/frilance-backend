@@ -51,6 +51,11 @@ app:
   # Public address of the site, used to build links in e-mails (password reset),
   # e.g. https://app.example.com. Same origin as CORS_ALLOWED_ORIGINS in prod.
   public-url: ${APP_PUBLIC_URL:}
+  # The service owner (ФОП) for /terms and /privacy. Only on the server, never in the public code.
+  legal:
+    owner-name: ${LEGAL_OWNER_NAME:}
+    owner-tax-id: ${LEGAL_OWNER_TAX_ID:}
+    owner-address: ${LEGAL_OWNER_ADDRESS:}
   mail:
     # Sender address for outgoing mail. SMTP itself is configured with Spring's
     # own variables (SPRING_MAIL_HOST, SPRING_MAIL_PORT, SPRING_MAIL_USERNAME,

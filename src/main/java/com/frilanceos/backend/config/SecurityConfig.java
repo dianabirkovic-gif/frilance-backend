@@ -51,6 +51,8 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/portal/**").permitAll()
                         // Telegram's bot updates: checked against the webhook secret in TelegramController.
                         .requestMatchers("/api/v1/telegram/webhook").permitAll()
+                        // The owner's details for the public terms and privacy pages.
+                        .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/legal/owner").permitAll()
                         .requestMatchers("/api/v1/auth/**", "/docs/**", "/swagger-ui/**", "/v3/api-docs/**",
                                 "/actuator/health")
                         .permitAll()
