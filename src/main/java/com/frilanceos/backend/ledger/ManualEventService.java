@@ -28,8 +28,17 @@ public class ManualEventService {
 
     static final ZoneId KYIV = ZoneId.of("Europe/Kyiv");
 
+    /**
+     * {@code showToClient} null means the usual: a Zoom or a meeting with a client is shown in
+     * their cabinet, anything else is not. {@code meetingUrl}: where to join, http(s) only.
+     */
     public record NewEvent(@NotBlank @Size(max = 200) String title, @NotNull EventKind kind,
-                           @NotNull LocalDate date, LocalTime time, UUID clientId) {
+                           @NotNull LocalDate date, LocalTime time, UUID clientId,
+                           Boolean showToClient, @Size(max = 500) String meetingUrl) {
+
+        public NewEvent(String title, EventKind kind, LocalDate date, LocalTime time, UUID clientId) {
+            this(title, kind, date, time, clientId, null, null);
+        }
     }
 
     public record CreatedEvent(String id) {
@@ -61,9 +70,13 @@ public class ManualEventService {
         UserAccount author = userAccountRepository.findById(currentUser.getUserId())
                 .orElseThrow(() -> ApiException.unauthorized("Account not found"));
         LocalTime time = request.time() != null ? request.time() : LocalTime.of(9, 0);
+        String url = meetingUrlOf(request.meetingUrl());
+        boolean show = request.showToClient() != null
+                ? request.showToClient()
+                : request.kind() == EventKind.ZOOM || request.kind() == EventKind.MEETING;
         EventLogEntry entry = repository.save(EventLogEntry.manual(tenantId, clientId,
                 request.date().atTime(time).atZone(KYIV).toInstant(), initials(author.getFullName()),
-                author.getFullName(), title, request.kind(), author.getId()));
+                author.getFullName(), title, request.kind(), author.getId()).forClient(show, url));
         return new CreatedEvent(entry.getId().toString());
     }
 
@@ -84,6 +97,24 @@ public class ManualEventService {
         return entry.getTag() == EventTag.EVENT
                 && (RoleAccessPolicy.forRole(currentUser.getRole()).ownsTenant()
                         || currentUser.getUserId().equals(entry.getCreatedBy()));
+    }
+
+    /** A link a client may open: http(s) with a host, nothing else (no javascript:, no data:). */
+    static String meetingUrlOf(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String url = raw.strip();
+        try {
+            java.net.URI uri = new java.net.URI(url);
+            String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(java.util.Locale.ROOT);
+            if ((scheme.equals("https") || scheme.equals("http")) && uri.getHost() != null && !uri.getHost().isBlank()) {
+                return url;
+            }
+        } catch (java.net.URISyntaxException e) {
+            // falls through to the error below
+        }
+        throw ApiException.badRequest("Meeting link must start with https://").withCode("EVENT_BAD_MEETING_URL");
     }
 
     static String initials(String fullName) {

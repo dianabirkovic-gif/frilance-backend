@@ -667,7 +667,9 @@ public class DashboardService {
                             at.toLocalDate(),
                             manual && entry.getKind() != null ? entry.getKind().name() : null,
                             manual ? entry.getId().toString() : null,
-                            ManualEventService.canDelete(currentUser, entry));
+                            ManualEventService.canDelete(currentUser, entry),
+                            manual && entry.isShowToClient(),
+                            manual ? entry.getMeetingUrl() : null);
                 })
                 .toList();
     }

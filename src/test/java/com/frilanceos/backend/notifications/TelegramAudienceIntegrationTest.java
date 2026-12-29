@@ -23,6 +23,8 @@ import com.frilanceos.backend.auth.dto.AuthResponse;
 import com.frilanceos.backend.auth.dto.RegisterRequest;
 import com.frilanceos.backend.common.mail.OutgoingMail;
 import com.frilanceos.backend.common.security.JwtService;
+import com.frilanceos.backend.portal.ClientPortalLink;
+import com.frilanceos.backend.portal.ClientPortalLinkRepository;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -97,6 +99,9 @@ class TelegramAudienceIntegrationTest {
 
     @Autowired
     private EventReminderJob reminderJob;
+
+    @Autowired
+    private ClientPortalLinkRepository portalLinkRepository;
 
     @MockBean
     private TelegramClient telegram;
@@ -225,6 +230,73 @@ class TelegramAudienceIntegrationTest {
 
         Map<String, Object> leraStatus = send(leraH, HttpMethod.GET, "/api/v1/me/telegram", null).getBody();
         assertThat(leraStatus).containsEntry("teamActivity", null);
+    }
+
+    /** Diana, Dec 29: a Zoom with a client shows in their cabinet with its link, and reminds them too. */
+    @Test
+    void aMeetingShownToTheClientIsInTheirCabinetAndRemindsThem() {
+        meetingFlow(WorkMode.AGENCY);
+    }
+
+    /** Diana, Dec 29: the same for a freelancer's workspace. */
+    @Test
+    void aFreelancersMeetingWorksTheSame() {
+        meetingFlow(WorkMode.FREELANCER);
+    }
+
+    @SuppressWarnings("unchecked")
+    private void meetingFlow(WorkMode mode) {
+        AuthResponse ownerAuth = restTemplate.postForObject(url("/api/v1/auth/register"), new RegisterRequest(
+                "meet-" + UUID.randomUUID() + "@example.com", "password123", "Діана Тест", mode),
+                AuthResponse.class);
+        HttpHeaders ownerH = bearer(ownerAuth.accessToken());
+        long ownerChat = connect(userAccountRepository.findById(jwtService.parse(ownerAuth.accessToken()).userId())
+                .orElseThrow());
+        String clientId = (String) send(ownerH, HttpMethod.POST, "/api/v1/clients", client("Готель", List.of()))
+                .getBody().get("id");
+        Map<String, Object> person = send(ownerH, HttpMethod.POST, "/api/v1/clients/" + clientId + "/portal-people",
+                Map.of("role", "OWNER", "canApprove", true, "seeAds", true, "seePayments", true, "canRequest", true))
+                .getBody();
+        String token = (String) person.get("token");
+        ClientPortalLink link = portalLinkRepository.findByToken(token).orElseThrow();
+        long clientChat = 800_000_000L + (long) (Math.random() * 1_000_000);
+        link.connectTelegram(clientChat);
+        portalLinkRepository.save(link);
+
+        ZonedDateTime start = ZonedDateTime.now(KYIV).plusMinutes(40).truncatedTo(ChronoUnit.MINUTES);
+        String date = start.toLocalDate().toString();
+        String time = start.toLocalTime().toString();
+        // A Zoom is shown to the client by default; a shoot is not.
+        send(ownerH, HttpMethod.POST, "/api/v1/events", Map.of("title", "Стратегія на січень", "kind", "ZOOM",
+                "date", date, "time", time, "clientId", clientId, "meetingUrl", "https://zoom.us/j/123"));
+        send(ownerH, HttpMethod.POST, "/api/v1/events", Map.of("title", "Зйомка номерів", "kind", "SHOOT",
+                "date", date, "time", time, "clientId", clientId));
+        // Only an http(s) link may reach a client.
+        ResponseEntity<Map> bad = restTemplate.exchange(url("/api/v1/events"), HttpMethod.POST,
+                new HttpEntity<>(Map.of("title", "Погане посилання", "kind", "ZOOM", "date", date, "time", time,
+                        "clientId", clientId, "meetingUrl", "javascript:alert(1)"), ownerH), Map.class);
+        assertThat(bad.getStatusCode().value()).isEqualTo(400);
+
+        Map<String, Object> cabinet = restTemplate.getForObject(
+                url("/api/v1/portal/" + token + "?month=" + start.toLocalDate().toString().substring(0, 7)), Map.class);
+        List<Map<String, Object>> meetings = (List<Map<String, Object>>) cabinet.get("meetings");
+        assertThat(meetings).hasSize(1);
+        assertThat(meetings.get(0)).containsEntry("title", "Стратегія на січень").containsEntry("kind", "ZOOM")
+                .containsEntry("meetingUrl", "https://zoom.us/j/123");
+
+        // The team's feed says which events the client sees.
+        List<Map<String, Object>> ledger = restTemplate.exchange(
+                url("/api/v1/dashboard/events?month=" + start.toLocalDate().toString().substring(0, 7)),
+                HttpMethod.GET, new HttpEntity<>(null, ownerH), List.class).getBody();
+        assertThat(ledger).anySatisfy(entry -> assertThat(entry).containsEntry("description", "Стратегія на січень")
+                .containsEntry("showToClient", true).containsEntry("meetingUrl", "https://zoom.us/j/123"));
+
+        clearInvocations(telegram);
+        reminderJob.sendDue(Instant.now());
+        verify(telegram).sendMessage(eq(clientChat), contains("Приєднатися: https://zoom.us/j/123"));
+        // The team's reminder carries the link too.
+        verify(telegram).sendMessage(eq(ownerChat), contains("Приєднатися: https://zoom.us/j/123"));
+        verify(telegram, never()).sendMessage(eq(clientChat), contains("Зйомка номерів"));
     }
 
     // ---- helpers ----

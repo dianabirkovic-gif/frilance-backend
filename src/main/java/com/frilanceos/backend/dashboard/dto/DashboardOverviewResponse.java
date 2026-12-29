@@ -148,7 +148,10 @@ public record DashboardOverviewResponse(
             String kind,
             /** For an event added by hand, so it can be deleted. Null otherwise. */
             String id,
-            boolean canDelete
+            boolean canDelete,
+            /** For an event added by hand: shown in the client's cabinet, and where to join. */
+            boolean showToClient,
+            String meetingUrl
     ) {
     }
 }

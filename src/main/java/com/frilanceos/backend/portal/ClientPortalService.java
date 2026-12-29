@@ -1,5 +1,7 @@
 package com.frilanceos.backend.portal;
 
+import com.frilanceos.backend.ledger.EventLogEntryRepository;
+import com.frilanceos.backend.ledger.EventTag;
 import com.frilanceos.backend.portal.PortalDtos.PortalDecisionDto;
 import com.frilanceos.backend.contentplan.PostClientDecisionRepository;
 import com.frilanceos.backend.contentplan.PostClientDecision;
@@ -39,6 +41,7 @@ import com.frilanceos.backend.contentplan.PostMedia;
 import com.frilanceos.backend.contentplan.PostMediaRepository;
 import com.frilanceos.backend.contentplan.PostMediaService;
 import com.frilanceos.backend.portal.PortalDtos.PortalInvoiceDto;
+import com.frilanceos.backend.portal.PortalDtos.PortalMeetingDto;
 import com.frilanceos.backend.portal.PortalDtos.PortalPostDto;
 import com.frilanceos.backend.targets.CampaignMetrics;
 import com.frilanceos.backend.targets.TargetCampaign;
@@ -101,6 +104,7 @@ public class ClientPortalService {
 
     private final ApplicationEventPublisher events;
     private final ClientWorkService clientWorkService;
+    private final EventLogEntryRepository eventRepository;
 
     public ClientPortalService(ClientPortalLinkRepository linkRepository, ClientRepository clientRepository,
                                ClientVisibility clientVisibility, AccessService accessService,
@@ -112,7 +116,9 @@ public class ClientPortalService {
                                PostMediaRepository postMediaRepository, PostMediaService postMediaService,
                                FinanceEntryRepository financeEntryRepository,
                                ApplicationEventPublisher events, ClientWorkService clientWorkService,
-                               PostClientDecisionRepository decisionRepository) {
+                               PostClientDecisionRepository decisionRepository,
+                               EventLogEntryRepository eventRepository) {
+        this.eventRepository = eventRepository;
         this.decisionRepository = decisionRepository;
         this.events = events;
         this.clientWorkService = clientWorkService;
@@ -254,7 +260,19 @@ public class ClientPortalService {
                 contentEnabled, targetEnabled, posts, campaigns, financeEnabled, invoices, paymentDetails,
                 clientWorkService.agreementFor(tenantId, client.getId()),
                 clientWorkService.forCabinet(tenantId, client.getId()),
-                link.getPersonName(), link.getPersonRole().name(), link.canApprove(), link.canRequest());
+                link.getPersonName(), link.getPersonRole().name(), link.canApprove(), link.canRequest(),
+                meetingsFor(tenantId, client.getId()));
+    }
+
+    /** Shown from an hour after its start, so a call that is on now still has its link. */
+    private List<PortalMeetingDto> meetingsFor(UUID tenantId, UUID clientId) {
+        return eventRepository.findTop5ByOwnerIdAndClientIdAndTagAndShowToClientIsTrueAndOccurredAtAfterOrderByOccurredAtAsc(
+                        tenantId, clientId, EventTag.EVENT, clock.instant().minus(java.time.Duration.ofHours(1)))
+                .stream()
+                .map(event -> new PortalMeetingDto(event.getId().toString(), event.getDescription(),
+                        event.getKind() == null ? "OTHER" : event.getKind().name(), event.getOccurredAt(),
+                        event.getMeetingUrl()))
+                .toList();
     }
 
     /** «Новий запит» from the cabinet: lands with the team as a task, with a Telegram notice. */

@@ -58,6 +58,14 @@ public class EventLogEntry extends TenantScopedEntity {
     @Column(name = "reminded_at")
     private Instant remindedAt;
 
+    /** For an EVENT with a client: shown in that client's cabinet («Найближчі зустрічі») and reminded to them. */
+    @Column(name = "show_to_client", nullable = false)
+    private boolean showToClient;
+
+    /** For an EVENT: where to join (Zoom, Google Meet…); http(s) only. Null when none was given. */
+    @Column(name = "meeting_url", length = 500)
+    private String meetingUrl;
+
     protected EventLogEntry() {
     }
 
@@ -69,6 +77,13 @@ public class EventLogEntry extends TenantScopedEntity {
         entry.kind = kind;
         entry.createdBy = createdBy;
         return entry;
+    }
+
+    /** What the client sees of it, for an event tied to a client. */
+    public EventLogEntry forClient(boolean show, String url) {
+        this.showToClient = show && clientId != null;
+        this.meetingUrl = url;
+        return this;
     }
 
     public EventLogEntry(UUID ownerId, UUID clientId, Instant occurredAt, String actorInitials, String actorName,
@@ -117,6 +132,14 @@ public class EventLogEntry extends TenantScopedEntity {
 
     public UUID getCreatedBy() {
         return createdBy;
+    }
+
+    public boolean isShowToClient() {
+        return showToClient;
+    }
+
+    public String getMeetingUrl() {
+        return meetingUrl;
     }
 
     public Instant getRemindedAt() {

@@ -10,6 +10,8 @@ import com.frilanceos.backend.ledger.EventKind;
 import com.frilanceos.backend.ledger.EventLogEntry;
 import com.frilanceos.backend.ledger.EventLogEntryRepository;
 import com.frilanceos.backend.ledger.EventTag;
+import com.frilanceos.backend.portal.ClientPortalLink;
+import com.frilanceos.backend.portal.ClientPortalLinkRepository;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -31,7 +33,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  * A Telegram reminder an hour before an event someone added by hand (Zoom, a shoot, a meeting).
  * It goes to the people on that client's project (see {@link ProjectAudience}) and whoever added
  * the event; an event without a client reminds only whoever added it. Each person can switch these
- * off in Налаштування.
+ * off in Налаштування. An event shown to the client (Diana, Dec 29) also reminds each person on the
+ * client's side who turned on Telegram in their cabinet, with the link to join.
  *
  * <p>Every five minutes the job takes the events that start within the hour and were not reminded
  * about yet, marks them, then sends. An event added less than an hour ahead is reminded about at
@@ -54,10 +57,13 @@ public class EventReminderJob {
     private final ClientRepository clientRepository;
     private final TelegramClient telegram;
     private final TransactionTemplate transaction;
+    private final ClientPortalLinkRepository portalLinkRepository;
 
     public EventReminderJob(EventLogEntryRepository eventRepository, UserAccountRepository userAccountRepository,
                             ProjectAudience audience, ClientRepository clientRepository,
-                            TelegramClient telegram, PlatformTransactionManager transactionManager) {
+                            TelegramClient telegram, PlatformTransactionManager transactionManager,
+                            ClientPortalLinkRepository portalLinkRepository) {
+        this.portalLinkRepository = portalLinkRepository;
         this.eventRepository = eventRepository;
         this.userAccountRepository = userAccountRepository;
         this.audience = audience;
@@ -88,8 +94,13 @@ public class EventReminderJob {
                         .filter(client -> client.getOwnerId().equals(event.getOwnerId()))
                         .map(Client::getName)
                         .orElse(null);
-                String text = messageFor(event, clientName, now);
+                // Diana, Dec 29: the team gets the link to join as well, not only the client.
+                String text = withLink(messageFor(event, clientName, now), event);
                 recipientChats(event).forEach(chatId -> result.add(new Notice(chatId, text)));
+                if (event.isShowToClient() && clientName != null) {
+                    String forClient = clientMessageFor(event, now);
+                    clientChats(event).forEach(chatId -> result.add(new Notice(chatId, forClient)));
+                }
             }
             return result;
         });
@@ -121,6 +132,25 @@ public class EventReminderJob {
                 .filter(Objects::nonNull)
                 .distinct()
                 .toList();
+    }
+
+    /** The people on the client's side whose cabinet link has Telegram on. */
+    List<Long> clientChats(EventLogEntry event) {
+        return portalLinkRepository.findByOwnerIdAndClientIdOrderByCreatedAtAsc(event.getOwnerId(), event.getClientId())
+                .stream()
+                .map(ClientPortalLink::getTelegramChatId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+    }
+
+    /** For the client: no client name (it's theirs), and the link to join when there is one. */
+    static String clientMessageFor(EventLogEntry event, Instant now) {
+        return withLink(messageFor(event, null, now), event);
+    }
+
+    static String withLink(String text, EventLogEntry event) {
+        return event.getMeetingUrl() == null ? text : text + "\nПриєднатися: " + event.getMeetingUrl();
     }
 
     static String messageFor(EventLogEntry event, String clientName, Instant now) {

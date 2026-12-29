@@ -59,8 +59,14 @@ public final class PortalDtos {
             String viewerRole,
             /** Whether this person may approve posts and send requests. */
             boolean canApprove,
-            boolean canRequest
+            boolean canRequest,
+            /** «Найближчі зустрічі»: the events the team chose to show, soonest first. */
+            List<PortalMeetingDto> meetings
     ) {
+    }
+
+    /** A Zoom or a meeting with the client, as the cabinet shows it. {@code kind}: ZOOM, MEETING, SHOOT or OTHER. */
+    public record PortalMeetingDto(String id, String title, String kind, java.time.Instant startsAt, String meetingUrl) {
     }
 
     /**
