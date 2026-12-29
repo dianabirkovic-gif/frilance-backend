@@ -55,6 +55,12 @@ public class HttpTelegramClient implements TelegramClient {
     }
 
     @Override
+    public String botId() {
+        int colon = token.indexOf(':');
+        return colon > 0 ? token.substring(0, colon) : "";
+    }
+
+    @Override
     public String botUsername() {
         return liveUsername.isEmpty() ? username : liveUsername;
     }

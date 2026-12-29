@@ -98,6 +98,8 @@ app:
     bot-token: ${TELEGRAM_BOT_TOKEN:}
     # The bot's @name without the @, for the t.me link the site opens.
     bot-username: ${TELEGRAM_BOT_USERNAME:}
+    # The bot used before a switch to a new one (set by the server script), see TelegramBotSwitch.
+    previous-bot-id: ${TELEGRAM_PREVIOUS_BOT_ID:}
     # Any long random string, e.g. `openssl rand -hex 32`. Telegram sends it back
     # with every update, so nobody else can post fake updates to the webhook.
     webhook-secret: ${TELEGRAM_WEBHOOK_SECRET:}
