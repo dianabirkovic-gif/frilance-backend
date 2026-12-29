@@ -193,7 +193,7 @@ public class TelegramService {
         }
     }
 
-    /** "/feedback@FreelanceOSBot text" → "/feedback"; null when the message is not a command. */
+    /** "/feedback@vedy_bot text" → "/feedback"; null when the message is not a command. */
     private static String commandOf(String text) {
         if (!text.startsWith("/")) {
             return null;

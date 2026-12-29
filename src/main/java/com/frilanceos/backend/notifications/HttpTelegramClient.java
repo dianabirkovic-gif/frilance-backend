@@ -24,6 +24,8 @@ public class HttpTelegramClient implements TelegramClient {
 
     private final String token;
     private final String username;
+    /** What Telegram says the bot is called (getMe), so a rename in @BotFather needs no config change. */
+    private volatile String liveUsername = "";
     private final String webhookSecret;
     private final String publicUrl;
     private final RestClient http;
@@ -54,7 +56,37 @@ public class HttpTelegramClient implements TelegramClient {
 
     @Override
     public String botUsername() {
-        return username;
+        return liveUsername.isEmpty() ? username : liveUsername;
+    }
+
+    /**
+     * Asks Telegram for the bot's current @username: at start and every six hours. Diana renamed
+     * the bot (Dec 29); the «Підключити Telegram» links follow the new name after a restart, and the
+     * value in TELEGRAM_BOT_USERNAME is only the fallback when Telegram can't be reached.
+     */
+    @EventListener(ApplicationReadyEvent.class)
+    @org.springframework.scheduling.annotation.Scheduled(fixedDelayString = "PT6H", initialDelayString = "PT6H")
+    public void refreshUsername() {
+        if (!isConfigured()) {
+            return;
+        }
+        try {
+            Map<?, ?> answer = http.get()
+                    .uri("/bot{token}/getMe", token)
+                    .retrieve()
+                    .body(Map.class);
+            Object result = answer == null ? null : answer.get("result");
+            Object name = result instanceof Map<?, ?> me ? me.get("username") : null;
+            if (name instanceof String text && !text.isBlank()) {
+                if (!text.equalsIgnoreCase(liveUsername) && !text.equalsIgnoreCase(username)) {
+                    log.info("Telegram bot username is @{} (TELEGRAM_BOT_USERNAME says @{})", text, username);
+                }
+                liveUsername = text.strip();
+            }
+        } catch (RuntimeException e) {
+            // Class name only: the exception text can carry the bot token in its URL.
+            log.warn("Could not read the Telegram bot's username: {}", e.getClass().getSimpleName());
+        }
     }
 
     @Override
