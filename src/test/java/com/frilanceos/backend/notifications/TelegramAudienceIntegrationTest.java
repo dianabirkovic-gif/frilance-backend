@@ -291,6 +291,15 @@ class TelegramAudienceIntegrationTest {
         assertThat(ledger).anySatisfy(entry -> assertThat(entry).containsEntry("description", "Стратегія на січень")
                 .containsEntry("showToClient", true).containsEntry("meetingUrl", "https://zoom.us/j/123"));
 
+        // «На сьогодні» gives the team the same link to join (when the call is today, as it is here
+        // unless the test runs in the last 40 minutes before midnight).
+        if (start.toLocalDate().equals(LocalDate.now(KYIV))) {
+            Map<String, Object> overview = send(ownerH, HttpMethod.GET, "/api/v1/dashboard/overview", null).getBody();
+            List<Map<String, Object>> today = (List<Map<String, Object>>) overview.get("today");
+            assertThat(today).anySatisfy(item -> assertThat(item).containsEntry("title", "Стратегія на січень")
+                    .containsEntry("meetingUrl", "https://zoom.us/j/123"));
+        }
+
         clearInvocations(telegram);
         reminderJob.sendDue(Instant.now());
         verify(telegram).sendMessage(eq(clientChat), contains("Приєднатися: https://zoom.us/j/123"));

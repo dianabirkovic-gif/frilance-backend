@@ -52,12 +52,14 @@ public record DashboardOverviewResponse(
             String currency,
             List<String> platforms,
             /** Events added by hand: when it starts, `HH:mm` in Kyiv time. Null for everything else. */
-            String time
+            String time,
+            /** Events added by hand: where to join (Zoom, Meet), for everyone who sees the event. */
+            String meetingUrl
     ) {
         public TodayItemDto(String kind, String when, LocalDate date, String title, String clientId,
                             String clientName, String detail, BigDecimal amount, String currency,
                             List<String> platforms) {
-            this(kind, when, date, title, clientId, clientName, detail, amount, currency, platforms, null);
+            this(kind, when, date, title, clientId, clientName, detail, amount, currency, platforms, null, null);
         }
     }
 

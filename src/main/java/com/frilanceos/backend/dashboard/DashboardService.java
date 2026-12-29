@@ -311,7 +311,8 @@ public class DashboardService {
                                 null,
                                 null,
                                 List.of(),
-                                at.toLocalTime().format(DateTimeFormatter.ofPattern("HH:mm"))));
+                                at.toLocalTime().format(DateTimeFormatter.ofPattern("HH:mm")),
+                                event.getMeetingUrl()));
                     });
         }
 
