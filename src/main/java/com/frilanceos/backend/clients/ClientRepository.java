@@ -23,6 +23,9 @@ public interface ClientRepository extends JpaRepository<Client, UUID> {
 
     long countByOwnerId(UUID ownerId);
 
+    /** Clients linked to a Meta ad account, across tenants: the daily Meta import's read. */
+    List<Client> findByMetaAdAccountIdIsNotNull();
+
     /** The archive cleanup's daily read, across tenants: archived clients whose data is still kept. */
     List<Client> findByStatusAndArchivedAtBeforeAndArchiveClearedAtIsNull(ClientStatus status, java.time.Instant before);
 }

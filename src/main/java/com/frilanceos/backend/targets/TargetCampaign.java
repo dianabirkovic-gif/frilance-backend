@@ -64,6 +64,10 @@ public class TargetCampaign extends TenantScopedEntity {
     @Column(name = "funnel_to")
     private LocalDate funnelTo;
 
+    /** Set when the campaign comes from Meta; its numbers are then imported, not typed in. */
+    @Column(name = "meta_campaign_id", length = 40)
+    private String metaCampaignId;
+
     @Column(name = "author_id", updatable = false)
     private UUID authorId;
 
@@ -95,6 +99,14 @@ public class TargetCampaign extends TenantScopedEntity {
         this.authorName = authorName;
         this.createdAt = Instant.now();
         this.updatedAt = this.createdAt;
+    }
+
+    public String getMetaCampaignId() {
+        return metaCampaignId;
+    }
+
+    public void setMetaCampaignId(String metaCampaignId) {
+        this.metaCampaignId = metaCampaignId;
     }
 
     public UUID getClientId() {

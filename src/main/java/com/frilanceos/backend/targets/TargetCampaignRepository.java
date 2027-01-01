@@ -9,4 +9,6 @@ public interface TargetCampaignRepository extends JpaRepository<TargetCampaign, 
 
     /** Campaigns of the clients this member may see — never every client of the tenant unless established first. */
     List<TargetCampaign> findByOwnerIdAndClientIdIn(UUID ownerId, Collection<UUID> clientIds);
+
+    java.util.Optional<TargetCampaign> findByOwnerIdAndMetaCampaignId(UUID ownerId, String metaCampaignId);
 }

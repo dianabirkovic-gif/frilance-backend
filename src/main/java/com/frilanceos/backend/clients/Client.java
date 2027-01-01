@@ -108,7 +108,28 @@ public class Client extends TenantScopedEntity {
     @Column(name = "deleted_by_name")
     private String deletedByName;
 
+    /** The client's Meta ad account («act_…»), for the daily import of ad numbers. */
+    @Column(name = "meta_ad_account_id", length = 40)
+    private String metaAdAccountId;
+
+    /** The client's Instagram professional account id, for post and Reels numbers. */
+    @Column(name = "instagram_account_id", length = 40)
+    private String instagramAccountId;
+
     protected Client() {
+    }
+
+    public String getMetaAdAccountId() {
+        return metaAdAccountId;
+    }
+
+    public String getInstagramAccountId() {
+        return instagramAccountId;
+    }
+
+    public void setMetaLinks(String metaAdAccountId, String instagramAccountId) {
+        this.metaAdAccountId = metaAdAccountId;
+        this.instagramAccountId = instagramAccountId;
     }
 
     public Client(UUID ownerId, String name, String niche, ClientStatus status,
