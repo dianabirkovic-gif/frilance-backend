@@ -101,6 +101,12 @@ public class MetaService {
         return new MetaAccounts(meta.adAccounts(), meta.instagramAccounts());
     }
 
+    public MetaLink linkOf(SecurityUser user, UUID clientId) {
+        requireOwner(user);
+        Client client = visibility.findVisibleOrThrow(user, clientId);
+        return new MetaLink(client.getMetaAdAccountId(), client.getInstagramAccountId());
+    }
+
     @Transactional
     public MetaLink link(SecurityUser user, UUID clientId, MetaLinkRequest request) {
         requireOwner(user);

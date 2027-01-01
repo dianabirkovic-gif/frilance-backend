@@ -32,6 +32,12 @@ public class MetaController {
         return ResponseEntity.ok(service.accounts(user));
     }
 
+    @GetMapping("/clients/{clientId}")
+    public ResponseEntity<MetaService.MetaLink> linkOf(@AuthenticationPrincipal SecurityUser user,
+                                                       @PathVariable UUID clientId) {
+        return ResponseEntity.ok(service.linkOf(user, clientId));
+    }
+
     @PutMapping("/clients/{clientId}")
     public ResponseEntity<MetaService.MetaLink> link(@AuthenticationPrincipal SecurityUser user,
                                                      @PathVariable UUID clientId,

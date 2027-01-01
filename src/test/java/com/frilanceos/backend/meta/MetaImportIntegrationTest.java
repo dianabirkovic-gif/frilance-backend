@@ -97,6 +97,9 @@ class MetaImportIntegrationTest {
         assertThat(send(owner, HttpMethod.PUT, "/api/v1/meta/clients/" + clientId,
                 Map.of("adAccountId", "act_111", "instagramAccountId", "1784")).getStatusCode()).isEqualTo(HttpStatus.OK);
 
+        assertThat(send(owner, HttpMethod.GET, "/api/v1/meta/clients/" + clientId, null).getBody())
+                .containsEntry("adAccountId", "act_111").containsEntry("instagramAccountId", "1784");
+
         Map<String, Object> first = send(owner, HttpMethod.POST, "/api/v1/meta/sync", null).getBody();
         assertThat(first).containsEntry("clients", 1).containsEntry("campaigns", 2).containsEntry("days", 3);
         // A second run updates the same rows instead of adding new ones.
